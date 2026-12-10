@@ -36,6 +36,13 @@ export interface MountOptions extends AdminWidgetProps {
    * panel, at the section its `data-admin-section` names.
    */
   openSelector?: string;
+  /**
+   * Panel mode: called with `true` when the panel opens and `false` when it
+   * closes, however that happens (the handle, Escape, the backdrop, the
+   * close button, a hash change). On close the panel's URL hash is already
+   * gone. Not called for section changes or in the inline mode.
+   */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export interface MountHandle {
@@ -114,6 +121,22 @@ export function mount(options: MountOptions): MountHandle {
       )}
     </ShadowStyleProvider>,
   );
+  // Report open/close before wiring the openers: a hash link may open the
+  // panel straight away.
+  let wasOpen = false;
+  const unsubscribe =
+    isPanel && options.onOpenChange
+      ? panel.subscribe(() => {
+          const open = panel.isOpen();
+          if (open === wasOpen) return;
+          wasOpen = open;
+          try {
+            options.onOpenChange?.(open);
+          } catch (err) {
+            console.error("[admin] onOpenChange threw", err);
+          }
+        })
+      : () => undefined;
   const unwire = isPanel
     ? wirePanelOpeners(panel, host, options.openSelector)
     : () => undefined;
@@ -125,6 +148,7 @@ export function mount(options: MountOptions): MountHandle {
     close: () => isPanel && panel.close(),
     isOpen: () => !isPanel || panel.isOpen(),
     unmount() {
+      unsubscribe();
       unwire();
       root.unmount();
       host.remove();

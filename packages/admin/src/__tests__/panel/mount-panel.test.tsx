@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { mount, type MountHandle, type MountOptions } from "../../index.js";
 import { optionsFromScript } from "../../bootstrap.js";
@@ -175,6 +175,74 @@ describe("mount in panel mode", () => {
     expect(otherShadow.activeElement).toBeNull();
     act(() => h.close());
     expect(otherShadow.activeElement).toBe(opener);
+  });
+
+  it("reports every open and close through onOpenChange, once each", async () => {
+    const changes: [boolean, string][] = [];
+    const h = await mountPanel({
+      onOpenChange: (open) => changes.push([open, location.hash]),
+    });
+    expect(changes).toEqual([]);
+
+    await act(async () => h.open("payments"));
+    await act(async () => h.open("members")); // a section change: not reported
+    expect(changes).toEqual([[true, "#stawi-admin/payments"]]);
+
+    // Escape closes; the panel's hash is already gone when the host hears.
+    fireEvent.keyDown(dialog()!, { key: "Escape" });
+    expect(changes).toEqual([
+      [true, "#stawi-admin/payments"],
+      [false, ""],
+    ]);
+    act(() => h.close()); // already closed: nothing more
+    expect(changes).toHaveLength(2);
+
+    // The close button and the backdrop report too.
+    await act(async () => h.open());
+    fireEvent.click(
+      within(shadow()).getAllByRole("button", { name: "Close" })[0]!,
+    );
+    await act(async () => h.open());
+    const backdrop = shadow().querySelector(".adm-backdrop--panel")!;
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(changes.map(([open]) => open)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("reports a panel opened by its hash at mount, and a hash that moves away", async () => {
+    history.replaceState(null, "", "/#stawi-admin/payments");
+    const onOpenChange = vi.fn();
+    await mountPanel({ onOpenChange });
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+    await act(async () => {
+      location.hash = "#pricing";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("survives a throwing onOpenChange and stops calling it after unmount", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onOpenChange = vi.fn(() => {
+      throw new Error("host bug");
+    });
+    const h = await mountPanel({ onOpenChange });
+    await act(async () => h.open());
+    expect(h.isOpen()).toBe(true);
+    expect(dialog()).not.toBeNull();
+    expect(err).toHaveBeenCalled();
+    act(() => h.unmount());
+    handle = undefined;
+    h.close();
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    err.mockRestore();
   });
 
   it("ignores other hashes", async () => {

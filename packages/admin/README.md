@@ -155,8 +155,25 @@ admin.isOpen(); // true
 admin.close();
 ```
 
-In the inline mode `open()` and `close()` do nothing and `isOpen()` is always
-true. React hosts can render `<AdminRoot mode="panel" section onSectionChange
+`onOpenChange` hears every open and close, however it happens (the handle,
+Escape, the backdrop, the close button, a hash link). On close the panel's
+`#stawi-admin…` hash is already gone from the URL, so a page that routes on
+the hash can act on it straight away:
+
+```ts
+mount({
+  runtime,
+  apiBaseUrl,
+  mode: "panel",
+  onOpenChange: (open) => {
+    if (!open) rerunMyRouteGuards();
+  },
+});
+```
+
+It is not called for section changes. In the inline mode `open()` and
+`close()` do nothing, `isOpen()` is always true and `onOpenChange` is never
+called. React hosts can render `<AdminRoot mode="panel" section onSectionChange
 onClose … />` while the panel is open.
 
 ### Who sees what
