@@ -1,10 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import axe from "axe-core";
 import { AdminRoot } from "../../components/AdminRoot.js";
 import { world } from "../helpers/world.js";
 
 const API = "https://api.stawi.org";
+
+// A full axe run over a mounted console takes seconds on a busy CI runner.
+vi.setConfig({ testTimeout: 20_000 });
 
 async function violations(node: Element) {
   const res = await axe.run(node, {
