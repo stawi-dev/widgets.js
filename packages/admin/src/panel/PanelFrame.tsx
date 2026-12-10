@@ -1,6 +1,11 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { useFocusTrap } from "../hooks/use-focus-trap.js";
 import { useAdmin } from "../context.js";
+import {
+  ignoreEscape,
+  PanelEscapeContext,
+  type EscapeHandler,
+} from "./escape.js";
 
 interface PanelFrameProps {
   onClose: () => void;
@@ -19,18 +24,38 @@ export function PanelFrame({ onClose, children }: PanelFrameProps) {
   const close = useRef(onClose);
   close.current = onClose;
   const downOnBackdrop = useRef(false);
+  const handlers = useRef<EscapeHandler[]>([]);
+  const escape = useMemo(
+    () => ({
+      push(h: EscapeHandler) {
+        handlers.current.push(h);
+        return () => {
+          handlers.current = handlers.current.filter((x) => x !== h);
+        };
+      },
+    }),
+    [],
+  );
   useFocusTrap(ref, true);
 
   // Keys are heard on the document, not the dialog: hiding or removing the
   // focused element (a phone drill-in, opening a wizard) drops focus to the
-  // page, and Escape and Tab must still work then. A dialog inside the
-  // panel stops its own Escape before it gets here.
+  // page, and Escape and Tab must still work then.
+  //
+  // Escape inside the panel: a dialog inside it (Dialog.tsx) and a
+  // cancellable FreshLoginPrompt (#20) stop their own Escape before it gets
+  // here. Anything else that must keep Escape, such as a prompt with no
+  // Cancel, marks itself `data-no-escape`. Then an open wizard takes it
+  // (back to its list), and only then does the panel close.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const box = ref.current;
       if (!box || e.defaultPrevented) return;
       if (e.key === "Escape") {
-        close.current();
+        if (ignoreEscape(e, box)) return;
+        e.stopPropagation();
+        const top = handlers.current[handlers.current.length - 1];
+        if (!top?.()) close.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -99,7 +124,11 @@ export function PanelFrame({ onClose, children }: PanelFrameProps) {
             </svg>
           </button>
         </header>
-        <div className="adm-panel__frame">{children}</div>
+        <div className="adm-panel__frame">
+          <PanelEscapeContext.Provider value={escape}>
+            {children}
+          </PanelEscapeContext.Provider>
+        </div>
       </div>
     </div>
   );

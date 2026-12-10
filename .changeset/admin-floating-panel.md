@@ -10,3 +10,6 @@ goes full screen with a drill-in list on phones. Open it with
 hash; close it with `handle.close()`, Escape, the backdrop or the close button.
 Wizards land in the section their manifest's `section` names, falling back by
 service, then to Other settings. The inline console stays the default.
+
+Wizard cards with no steps no longer say "0 steps", in the inline Setup list
+too.

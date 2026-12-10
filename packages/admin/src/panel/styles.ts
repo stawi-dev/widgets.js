@@ -1,5 +1,6 @@
 /** Floating settings panel. Phone first; a centred dialog above 640px. */
 export const panelStyles = `
+.adm-wizard-host { display: contents; }
 .adm-root--panel { min-height: 0; background: transparent; container-type: normal; }
 .adm-backdrop--panel { align-items: stretch; }
 .adm-panel {

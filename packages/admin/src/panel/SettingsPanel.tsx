@@ -151,10 +151,8 @@ function Sections({
     const active = root?.activeElement as HTMLElement | null | undefined;
     if (!pane || (active && active.offsetParent !== null)) return;
     if (open) pane.focus();
-    else
-      pane
-        .querySelector<HTMLElement>(`[data-section="${from ?? active}"]`)
-        ?.focus();
+    else if (from)
+      pane.querySelector<HTMLElement>(`[data-section="${from}"]`)?.focus();
   }, [open]);
 
   return (

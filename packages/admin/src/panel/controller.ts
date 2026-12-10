@@ -8,12 +8,29 @@ export interface PanelState {
 /** `#stawi-admin` or `#stawi-admin/<section>`. */
 const HASH = /^#stawi-admin(?:\/([\w-]*))?$/;
 
+/**
+ * Keeps `#stawi-admin[/<section>]` in the URL while the panel is open, so a
+ * reload, a sign-in round trip or Back/Forward brings it back where it was.
+ * `replaceState` fires no `hashchange` and adds no history entry.
+ */
+function syncHash(section: AdminSection | null): void {
+  if (typeof location === "undefined") return;
+  const want = section ? `#stawi-admin/${section}` : "#stawi-admin";
+  if (location.hash === want) return;
+  history.replaceState(
+    history.state,
+    "",
+    location.pathname + location.search + want,
+  );
+}
+
 /** Open/close state for the floating panel, shared by mount() and React. */
 export function createPanelController() {
   let state: PanelState = { open: false, section: null };
   const subs = new Set<() => void>();
   const set = (next: PanelState) => {
     state = next;
+    if (next.open) syncHash(next.section);
     subs.forEach((fn) => fn());
   };
   return {
@@ -62,9 +79,12 @@ export function wirePanelOpeners(
   host: Element,
   openSelector?: string,
 ): () => void {
+  // Our hash opens the panel; any other hash (Back past it, a host link)
+  // closes it.
   const fromHash = () => {
     const m = HASH.exec(location.hash);
     if (m) panel.open(m[1]);
+    else panel.close();
   };
   fromHash();
   window.addEventListener("hashchange", fromHash);

@@ -231,6 +231,89 @@ describe("settings panel", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  describe("Escape in a wizard", () => {
+    async function openPartitionWizard(onClose = vi.fn()) {
+      render(
+        <Panel
+          runtime={setupWorld({ manifests: ALL })}
+          start="general"
+          onClose={onClose}
+        />,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Partition" }));
+      const heading = await screen.findByRole("heading", {
+        name: "Partition",
+        level: 3,
+      });
+      const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+      await waitFor(() => expect(name.value).toBe("Acme Farms"));
+      return { heading, name, onClose };
+    }
+
+    it("is left to a text field, so typing Escape there loses nothing", async () => {
+      const { name, onClose } = await openPartitionWizard();
+      fireEvent.change(name, { target: { value: "Acme Fresh" } });
+      fireEvent.keyDown(name, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("dialog", { name: "Discard your changes?" }),
+      ).toBeNull();
+      expect(screen.getByRole("heading", { name: "Partition", level: 3 }));
+      expect(name.value).toBe("Acme Fresh");
+    });
+
+    it("goes back to the section list when nothing was typed", async () => {
+      const { heading, onClose } = await openPartitionWizard();
+      fireEvent.keyDown(heading, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+      const item = await screen.findByRole("button", { name: "Partition" });
+      expect(
+        screen.queryByRole("heading", { name: "Partition", level: 3 }),
+      ).toBeNull();
+      expect(document.activeElement).toBe(item);
+    });
+
+    it("asks before throwing away typed input", async () => {
+      const { heading, name, onClose } = await openPartitionWizard();
+      fireEvent.change(name, { target: { value: "Acme Fresh" } });
+      fireEvent.keyDown(heading, { key: "Escape" });
+      const ask = screen.getByRole("dialog", { name: "Discard your changes?" });
+
+      // Escape in the question only closes the question.
+      fireEvent.keyDown(ask, { key: "Escape" });
+      expect(
+        screen.queryByRole("dialog", { name: "Discard your changes?" }),
+      ).toBeNull();
+      expect(name.value).toBe("Acme Fresh");
+
+      fireEvent.keyDown(heading, { key: "Escape" });
+      fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+      expect(name.value).toBe("Acme Fresh");
+
+      fireEvent.keyDown(heading, { key: "Escape" });
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      expect(
+        await screen.findByRole("button", { name: "Partition" }),
+      ).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("leaves a [data-no-escape] region alone", async () => {
+      const onClose = vi.fn();
+      render(
+        <Panel runtime={setupWorld({ manifests: ALL })} onClose={onClose} />,
+      );
+      const region = document.createElement("div");
+      region.setAttribute("data-no-escape", "");
+      const inner = document.createElement("button");
+      region.appendChild(inner);
+      document.querySelector(".adm-panel__frame")!.appendChild(region);
+      fireEvent.keyDown(inner, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+      region.remove();
+    });
+  });
+
   describe("role gating", () => {
     it("shows owners every section", async () => {
       render(

@@ -100,6 +100,49 @@ describe("mount in panel mode", () => {
     expect(h.isOpen()).toBe(true);
   });
 
+  it("keeps the hash on the open section and closes when the hash moves away", async () => {
+    const h = await mountPanel();
+    await act(async () => h.open());
+    expect(location.hash).toBe("#stawi-admin");
+    const payments = await waitFor(() =>
+      within(shadow()).getByRole("button", { name: "Payments" }),
+    );
+    await act(async () => fireEvent.click(payments));
+    expect(location.hash).toBe("#stawi-admin/payments");
+
+    await act(async () => {
+      location.hash = "#pricing";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(h.isOpen()).toBe(false);
+    // Someone else's hash is left as it is.
+    expect(location.hash).toBe("#pricing");
+  });
+
+  it("stops following the hash after unmount", async () => {
+    const h = await mountPanel();
+    act(() => h.unmount());
+    handle = undefined;
+    location.hash = "#stawi-admin/payments";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(h.isOpen()).toBe(false);
+  });
+
+  it("gives focus back to an opener inside another shadow root", async () => {
+    const other = document.createElement("div");
+    document.body.appendChild(other);
+    const otherShadow = other.attachShadow({ mode: "open" });
+    const opener = document.createElement("button");
+    otherShadow.appendChild(opener);
+    const h = await mountPanel();
+    opener.focus();
+    expect(otherShadow.activeElement).toBe(opener);
+    await act(async () => h.open());
+    expect(otherShadow.activeElement).toBeNull();
+    act(() => h.close());
+    expect(otherShadow.activeElement).toBe(opener);
+  });
+
   it("ignores other hashes", async () => {
     history.replaceState(null, "", "/#stawi-administrator");
     const h = await mountPanel();

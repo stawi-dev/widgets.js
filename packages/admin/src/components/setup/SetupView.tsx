@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAdmin } from "../../context.js";
 import type { Caller } from "../../caller.js";
 import type {
@@ -13,6 +13,8 @@ import { parseManifests } from "../../wizards/manifests.js";
 import { parseProbe } from "../../wizards/probe.js";
 import { ProbeBadge } from "./ProbeBadge.js";
 import { WizardView } from "./WizardView.js";
+import { Dialog } from "../Dialog.js";
+import { useInPanel, usePanelEscape } from "../../panel/escape.js";
 
 interface SetupViewProps {
   caller: Caller;
@@ -130,27 +132,100 @@ export function SetupList({
   const outdated = showOutdated ? setup.outdated : [];
   const [open, setOpen] = useState<string | null>(null);
   const titleId = useId();
-  const manifests = setup.manifests
-    .map((m) => ({
-      ...m,
-      wizards: (m.wizards ?? []).filter((w) => !only || only(m, w)),
-    }))
-    .filter((m) => m.wizards.length > 0);
+  // Only a panel section filters; the inline list shows what it always did.
+  const manifests = only
+    ? setup.manifests
+        .map((m) => ({
+          ...m,
+          wizards: (m.wizards ?? []).filter((w) => only(m, w)),
+        }))
+        .filter((m) => m.wizards.length > 0)
+    : setup.manifests;
 
   const all = manifests.flatMap((m) =>
     (m.wizards ?? []).map((w) => ({ m, w })),
   );
   const current = all.find(({ m, w }) => keyOf(m, w) === open);
+
+  // In the panel, Escape in a wizard goes back to the list, after asking
+  // when something typed would be lost. Typing marks the wizard dirty; a
+  // save or a step change (which already reloads the form) clears it.
+  const inPanel = useInPanel();
+  const dirty = useRef(false);
+  const [confirmBack, setConfirmBack] = useState(false);
+  const back = useCallback(() => {
+    dirty.current = false;
+    setConfirmBack(false);
+    setOpen(null);
+  }, []);
+  usePanelEscape(!!current, () => {
+    if (dirty.current) setConfirmBack(true);
+    else back();
+    return true;
+  });
+
+  // Back on the list, focus the wizard that was open.
+  const lastOpen = useRef<string | null>(null);
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const was = lastOpen.current;
+    lastOpen.current = open;
+    if (!inPanel || open || !was) return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-wizard]");
+    [...(buttons ?? [])].find((b) => b.dataset.wizard === was)?.focus();
+  }, [open, inPanel]);
+
   if (current) {
     return (
-      <WizardView
-        manifest={current.m}
-        wizard={current.w}
-        partitionId={partitionId}
-        probe={probes[keyOf(current.m, current.w)]}
-        onBack={() => setOpen(null)}
-        onSaved={() => void check(current.m, current.w)}
-      />
+      <div
+        className="adm-wizard-host"
+        onInput={() => (dirty.current = true)}
+        onChange={() => (dirty.current = true)}
+        onClickCapture={(e) => {
+          if ((e.target as Element).closest?.(".adm-stepper__btn"))
+            dirty.current = false;
+        }}
+      >
+        <WizardView
+          manifest={current.m}
+          wizard={current.w}
+          partitionId={partitionId}
+          probe={probes[keyOf(current.m, current.w)]}
+          onBack={back}
+          onSaved={() => {
+            dirty.current = false;
+            void check(current.m, current.w);
+          }}
+        />
+        {confirmBack && (
+          <Dialog
+            title={t("panel.discard.title")}
+            size="compact"
+            onClose={() => setConfirmBack(false)}
+          >
+            <p>{t("panel.discard.body")}</p>
+            <div className="adm-actions">
+              <span className="adm-actions__spacer" />
+              <button
+                type="button"
+                className="adm-btn adm-btn--ghost"
+                data-autofocus
+                onClick={() => setConfirmBack(false)}
+              >
+                {t("panel.discard.keep")}
+              </button>
+              <button
+                type="button"
+                className="adm-btn adm-btn--danger"
+                onClick={back}
+              >
+                {t("panel.discard.confirm")}
+              </button>
+            </div>
+          </Dialog>
+        )}
+      </div>
     );
   }
 
@@ -160,6 +235,7 @@ export function SetupList({
 
   return (
     <section
+      ref={listRef}
       className="adm-view"
       aria-labelledby={titleId}
       aria-busy={load === "loading"}
@@ -255,6 +331,7 @@ export function SetupList({
                                 .join(" ")
                             : undefined
                         }
+                        data-wizard={key}
                         onClick={() => setOpen(key)}
                       >
                         {w.title}
