@@ -136,9 +136,13 @@ jobs:
           failed=""
           for tarball in "$RUNNER_TEMP/tarballs"/*.tgz; do
             [ -f "$tarball" ] || continue
-            meta=$(tar -xOzf "$tarball" package/package.json)
-            name=$(node -p "JSON.parse(process.argv[1]).name" "$meta")
-            version=$(node -p "JSON.parse(process.argv[1]).version" "$meta")
+            if ! meta=$(tar -xOzf "$tarball" package/package.json) ||
+              ! name=$(node -p "JSON.parse(process.argv[1]).name" "$meta") ||
+              ! version=$(node -p "JSON.parse(process.argv[1]).version" "$meta"); then
+              echo "::error::could not read package.json from $(basename "$tarball")"
+              failed="$failed $(basename "$tarball")"
+              continue
+            fi
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "::notice::$name@$version is already on npm, skipping"
               echo "- $name@$version: already published" >> "$GITHUB_STEP_SUMMARY"
@@ -166,7 +170,7 @@ jobs:
           fi
 
       - name: Fail if any package did not publish
-        if: steps.publish.outputs.failed != ''
+        if: always() && steps.publish.outputs.failed != ''
         env:
           FAILED: ${{ steps.publish.outputs.failed }}
         run: |
