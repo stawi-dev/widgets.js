@@ -21,6 +21,11 @@ export default defineConfig([
     noExternal: [/.*/],
     minify: true,
     sourcemap: false,
-    define: { __STAWI_IDENTITY_VERSION__: JSON.stringify(pkg.version) },
+    define: {
+      __STAWI_IDENTITY_VERSION__: JSON.stringify(pkg.version),
+      // React reads this at load; a browser has no `process`, so the bundled
+      // copy must be the production build with the check compiled away.
+      "process.env.NODE_ENV": JSON.stringify("production"),
+    },
   },
 ]);
