@@ -171,7 +171,10 @@ mount({
 });
 ```
 
-It is not called for section changes. In the inline mode `open()` and
+`unmount()` closes an open panel first, so the last call is always `false`.
+A panel opened by its hash while `mount()` runs is reported just after
+`mount()` returns, so the callback can use the handle. It is not called for
+section changes. In the inline mode `open()` and
 `close()` do nothing, `isOpen()` is always true and `onOpenChange` is never
 called. React hosts can render `<AdminRoot mode="panel" section onSectionChange
 onClose … />` while the panel is open.
