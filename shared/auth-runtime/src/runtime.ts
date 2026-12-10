@@ -57,7 +57,11 @@ export interface AuthRuntime {
    * matching verifier from sessionStorage; exchanges the code for
    * tokens via the worker. Returns the `returnTo` URL stashed by the
    * earlier `startRedirect` so the caller can route the user back to
-   * where they started (or to a fixed landing page).
+   * where they started (or to a fixed landing page). `returnTo` is always a
+   * same-origin path with its query and hash, or "/" when the stored value
+   * is anything else (another origin, `//host`, `javascript:`), so it is
+   * safe to navigate to. Navigate for real (`location.replace(returnTo)`)
+   * so widgets that read the hash at mount, such as the admin panel, see it.
    *
    * Mutually exclusive with `ensureAuthenticated()` — the host page
    * calls one or the other depending on whether it is the "sign-in"
@@ -103,7 +107,7 @@ export interface AuthRuntime {
    * Sign-in is a redirect, so the returned promise never resolves on this
    * page: the page navigates away and whatever is in memory is lost. On
    * the callback page `completeRedirect()` replaces the stored tokens with
-   * the fresh ones and returns the user to the same path and query. It
+   * the fresh ones and returns the user to the same path, query and hash. It
    * refuses them with `REAUTH_REJECTED`, keeping the old session, when
    * they are for a different user (`sub`) or their login (`auth_time`) is
    * older than this request. Rejects with `INVALID_CONFIG` when `maxAge` is
