@@ -307,6 +307,11 @@ Name`), so the existing Fincra, pawaPay and WhatsApp resolver lookups keep
 
 ### 4.3 Access
 
+As built in Step 1 (service-profile #727), the permissions in `service_setting`
+are named `setting_secret_manage` (this table's `secret_write` and
+`secret_metadata_view`) and `setting_secret_read` (`secret_read`). The short
+names below refer to them.
+
 | Permission             | Who                                                                                               | Grants                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `secret_write`         | Owner, admin                                                                                      | `SetSecret`, `PromoteSecret`, `DeleteSecret`                                                                                                                                                                |
@@ -631,7 +636,8 @@ Released once, together. Its internal building blocks, in build order:
    - Frame `WithAdminRegistration`;
    - tenancy `service_admin_manifests` and `ListAdminManifests`;
    - key-merging `UpdatePartition`;
-   - the `admin_console` audiences.
+   - the `admin_console` audiences;
+   - the `tenancy.partition.updated` event, emitted by `UpdatePartition`.
 2. **Secrets.**
    - the shared encryption package (removing profile's default keys);
    - `SecretVal` and `tenant_keys`, with the master key from SOPS;
@@ -650,6 +656,9 @@ Released once, together. Its internal building blocks, in build order:
      - `VerifyConnection`.
    - Checkout:
      - `UpdatePartitionMethods`;
+     - `SetPlatformAccountAllowed` and the `checkout_platform_account_allowed`
+       property;
+     - clearing the `GetPartition` cache on `tenancy.partition.updated`;
      - account mode;
      - the three fallback-chain gaps in §7.4.1;
      - `CreateTestSession` with auto-refund.
