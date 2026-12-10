@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "../../context.js";
 import type { Caller } from "../../caller.js";
-import { humanise } from "../../roles.js";
+import { OWNER_ROLE, humanise } from "../../roles.js";
 import type {
   Access,
   ServiceNamespace,
@@ -287,6 +287,7 @@ export function UsersView({
         <RemoveDialog
           accessId={open.access.id}
           name={nameOf(open.access)}
+          owner={open.access.roles.includes(OWNER_ROLE)}
           onRemoved={(id) => {
             setMembers((list) => list.filter((m) => m.id !== id));
             setOpen(null);

@@ -1,6 +1,9 @@
 import { useId, useState, type FormEvent } from "react";
 import { useAdmin } from "../../context.js";
 import { friendlyError } from "../../services/friendly.js";
+import { isFreshLoginCancelled } from "../../services/fresh-login.js";
+import { useFreshLogin } from "../../hooks/use-fresh-login.js";
+import { OWNER_ROLE } from "../../roles.js";
 import type { ServiceNamespace } from "../../services/tenancy-client.js";
 import { Dialog } from "../Dialog.js";
 import { RoleChecklist, orderRoles } from "./RoleChecklist.js";
@@ -35,6 +38,7 @@ interface Done {
 
 export function InviteDialog(props: InviteDialogProps) {
   const { tenancy, t, signInUrl } = useAdmin();
+  const fresh = useFreshLogin();
   const id = useId();
   const [contact, setContact] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -71,11 +75,17 @@ export function InviteDialog(props: InviteDialogProps) {
 
     setBusy(true);
     try {
-      const res = await tenancy.inviteMember({
-        partitionId: props.partitionId,
-        contact: parsed.value,
-        roles: orderRoles(selected, props.roles),
-      });
+      const roles = orderRoles(selected, props.roles);
+      const res = await fresh.run(
+        t("reauth.invite"),
+        () =>
+          tenancy.inviteMember({
+            partitionId: props.partitionId,
+            contact: parsed.value,
+            roles,
+          }),
+        { sensitive: roles.includes(OWNER_ROLE) },
+      );
       const key =
         parsed.kind === "email" ? "invite.doneEmail" : "invite.donePhone";
       setDone({
@@ -84,7 +94,7 @@ export function InviteDialog(props: InviteDialogProps) {
       });
       props.onInvited();
     } catch (err) {
-      setServerError(friendlyError(err, t));
+      if (!isFreshLoginCancelled(err)) setServerError(friendlyError(err, t));
     } finally {
       setBusy(false);
     }
@@ -187,6 +197,7 @@ export function InviteDialog(props: InviteDialogProps) {
             error={rolesError}
             disabled={busy}
           />
+          {fresh.prompt}
           {serverError && (
             <p role="alert" className="adm-error">
               {serverError}

@@ -119,7 +119,11 @@
   "list.moveDown": "Move {{item}} down",
   "list.remove": "Remove {{item}}",
   "list.empty": "None yet.",
-  "reauth.title": "Confirm: {{action}}",
-  "reauth.body": "This is a sensitive action. Make sure you mean to do it before you continue.",
-  "reauth.continue": "Continue"
+  "reauth.title": "Sign in again to {{action}}",
+  "reauth.body": "This needs a sign-in from the last 5 minutes. You'll come back to this page afterwards.",
+  "reauth.signIn": "Sign in again",
+  "reauth.roles": "change owner access",
+  "reauth.invite": "invite an owner",
+  "reauth.remove": "remove an owner",
+  "errors.freshLogin": "This needs a recent sign-in. Sign in again, then try once more."
 }

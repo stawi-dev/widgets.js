@@ -333,8 +333,9 @@ const DEMO = {
 };
 
 describe("field types, secrets and actions", () => {
-  function demoWorld() {
+  function demoWorld(extra: { authTime?: number } = {}) {
     return setupWorld({
+      ...extra,
       manifests: [DEMO],
       routes: {
         GetSettings: () => ({
@@ -442,22 +443,108 @@ describe("field types, secrets and actions", () => {
     });
   });
 
-  it("asks before a re-authenticated action", async () => {
+  it("runs a reauth action at once when the login is recent", async () => {
     const runtime = demoWorld();
     await openWizard(runtime, "Every field");
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    const dialog = screen.getByRole("dialog", { name: "Confirm: Go live" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(calls(runtime, "GoLive")).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Continue",
-      }),
-    );
     expect(await screen.findByText("Live")).toBeTruthy();
     expect(calls(runtime, "GoLive")).toHaveLength(1);
+    expect(runtime.reauthenticate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+  });
+
+  it("asks for a fresh sign-in before a reauth action with an old login", async () => {
+    const runtime = demoWorld({
+      authTime: Math.floor(Date.now() / 1000) - 600,
+    });
+    await openWizard(runtime, "Every field");
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    let prompt = await screen.findByRole("group", {
+      name: "Sign in again to go live",
+    });
+    expect(prompt.textContent).toMatch(/last 5 minutes/);
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull(),
+    );
+    expect(calls(runtime, "GoLive")).toHaveLength(0);
+    expect(runtime.reauthenticate).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole("button", { name: "Go live" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    prompt = await screen.findByRole("group", { name: /Sign in again/ });
+    const signIn = within(prompt).getByRole("button", {
+      name: "Sign in again",
+    });
+    expect(signIn.ownerDocument.activeElement).toBe(signIn);
+    fireEvent.click(signIn);
+    expect(await screen.findByText("Live")).toBeTruthy();
+    expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
+    expect(calls(runtime, "GoLive")).toHaveLength(1);
+  });
+
+  it("asks for a sign-in when the login age is unknown", async () => {
+    const runtime = demoWorld({ authTime: undefined });
+    await openWizard(runtime, "Every field");
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(
+      await screen.findByRole("group", { name: /Sign in again/ }),
+    ).toBeTruthy();
+    expect(calls(runtime, "GoLive")).toHaveLength(0);
+  });
+
+  it("signs in again and retries once when the server wants a fresh login", async () => {
+    const runtime = demoWorld();
+    let refusals = 1;
+    runtime.routes.SaveSettings = (b) => {
+      if (refusals-- > 0) {
+        throw new RpcFailure(
+          "unauthenticated",
+          "fresh login required (max_age=300)",
+          401,
+        );
+      }
+      return { data: { ...b } };
+    };
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const prompt = await screen.findByRole("group", {
+      name: /Sign in again/,
+    });
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await screen.findByText("Saved.");
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(calls(runtime, "SaveSettings")).toHaveLength(2);
+  });
+
+  it("explains when the server still wants a fresh login after the retry", async () => {
+    const runtime = demoWorld();
+    runtime.routes.SaveSettings = () => {
+      throw new RpcFailure(
+        "unauthenticated",
+        "fresh login required (max_age=300)",
+        401,
+      );
+    };
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(
+      within(
+        await screen.findByRole("group", { name: /Sign in again/ }),
+      ).getByRole("button", { name: "Sign in again" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /recent sign-in/,
+    );
+    expect(calls(runtime, "SaveSettings")).toHaveLength(2);
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
   });
 
   it("reloads after a save that echoes no data, keeping id and version", async () => {

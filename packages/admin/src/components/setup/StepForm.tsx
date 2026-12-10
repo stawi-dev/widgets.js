@@ -3,6 +3,8 @@ import { useAdmin } from "../../context.js";
 import type { AdminRpc as ManifestRpc, AdminStep } from "../../manifest.js";
 import { humanise } from "../../roles.js";
 import { toAdminError } from "../../services/errors.js";
+import { isFreshLoginCancelled } from "../../services/fresh-login.js";
+import { useFreshLogin } from "../../hooks/use-fresh-login.js";
 import { friendlyError } from "../../services/friendly.js";
 import { bindingRequest } from "../../wizards/binding.js";
 import { fieldErrorsFrom } from "../../wizards/field-errors.js";
@@ -16,7 +18,6 @@ import {
   type FieldValue,
   type Values,
 } from "../../wizards/values.js";
-import { Dialog } from "../Dialog.js";
 import { FieldControl } from "./FieldControl.js";
 
 interface StepFormProps {
@@ -48,6 +49,11 @@ function rpcLabel(rpc: ManifestRpc): string {
   );
 }
 
+/** "Go live" → "go live", for the sign-in prompt's title. */
+function asPhrase(label: string): string {
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
 /** What an action answered: its message, a ProbeResult message, or "Done." */
 function actionMessage(res: unknown, fallback: string): string {
   const o = (res ?? {}) as Record<string, unknown>;
@@ -67,6 +73,7 @@ export function StepForm({
   onSaved,
 }: StepFormProps) {
   const { rpc, t } = useAdmin();
+  const fresh = useFreshLogin();
   const formId = useId();
   const fields = step.fields ?? [];
   const [load, setLoad] = useState<Load>(step.load ? "loading" : "ready");
@@ -77,10 +84,6 @@ export function StepForm({
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    rpc: ManifestRpc;
-    run: () => void;
-  } | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionResult, setActionResult] = useState<{
     ok: boolean;
@@ -129,25 +132,29 @@ export function StepForm({
     });
   }
 
-  /** Runs `run` now, or after a confirmation when the RPC needs re-auth. */
-  function guarded(target: ManifestRpc, run: () => void) {
-    if (target.reauth) setConfirm({ rpc: target, run });
-    else run();
+  /** Calls `target`, signing in again first when it is marked `reauth`. */
+  function send(target: ManifestRpc, body: unknown) {
+    return fresh.run(
+      asPhrase(rpcLabel(target)),
+      () => rpc.call(audiencePath, target.procedure, body),
+      { sensitive: target.reauth === true },
+    );
   }
 
   async function save() {
-    if (!step.save) return;
+    const target = step.save;
+    if (!target) return;
     setSaving(true);
     setGeneral(null);
     try {
       const req = buildSaveRequest({
-        procedure: step.save.procedure,
+        procedure: target.procedure,
         partitionId,
         data,
         fields,
         values,
       });
-      const res = await rpc.call(audiencePath, step.save.procedure, req);
+      const res = await send(target, req);
       // Only a `data` object is the saved state; anything else (e.g.
       // `{success: true}`) says nothing about it, so refetch.
       const echoed = (res as { data?: unknown } | null)?.data;
@@ -163,6 +170,7 @@ export function StepForm({
       setSaved(true);
       onSaved();
     } catch (err) {
+      if (isFreshLoginCancelled(err)) return;
       const e = toAdminError(err);
       if (e.code === "aborted") setConflict(true);
       else if (e.code === "invalid_argument") {
@@ -195,20 +203,20 @@ export function StepForm({
       if (first) document.getElementById(`${formId}-${first.path}`)?.focus?.();
       return;
     }
-    if (step.save) guarded(step.save, () => void save());
+    void save();
   }
 
   async function runAction(action: ManifestRpc) {
     setActionBusy(action.procedure);
     setActionResult(null);
     try {
-      const res = await rpc.call(
-        audiencePath,
-        action.procedure,
+      const res = await send(
+        action,
         bindingRequest(action.procedure, partitionId),
       );
       setActionResult({ ok: true, text: actionMessage(res, t("step.done")) });
     } catch (err) {
+      if (isFreshLoginCancelled(err)) return;
       setActionResult({ ok: false, text: friendlyError(err, t) });
     } finally {
       setActionBusy(null);
@@ -270,6 +278,7 @@ export function StepForm({
           {general}
         </p>
       )}
+      {fresh.prompt}
       <div className="adm-actions adm-step-form__actions">
         {actions.map((a) => (
           <button
@@ -277,7 +286,7 @@ export function StepForm({
             type="button"
             className="adm-btn"
             disabled={actionBusy !== null}
-            onClick={() => guarded(a, () => void runAction(a))}
+            onClick={() => void runAction(a)}
           >
             {actionBusy === a.procedure ? t("step.running") : rpcLabel(a)}
           </button>
@@ -303,37 +312,6 @@ export function StepForm({
         >
           {actionResult.text}
         </p>
-      )}
-      {confirm && (
-        <Dialog
-          title={t("reauth.title", { action: rpcLabel(confirm.rpc) })}
-          onClose={() => setConfirm(null)}
-          size="compact"
-        >
-          <p>{t("reauth.body")}</p>
-          <div className="adm-actions">
-            <span className="adm-actions__spacer" />
-            <button
-              type="button"
-              className="adm-btn adm-btn--ghost"
-              data-autofocus
-              onClick={() => setConfirm(null)}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="adm-btn adm-btn--primary"
-              onClick={() => {
-                const run = confirm.run;
-                setConfirm(null);
-                run();
-              }}
-            >
-              {t("reauth.continue")}
-            </button>
-          </div>
-        </Dialog>
       )}
     </form>
   );

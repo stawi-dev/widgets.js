@@ -54,6 +54,8 @@ export interface FakeRuntimeOptions {
   claims?: Record<string, unknown>;
   state?: AuthState;
   routes?: Record<string, RpcHandler>;
+  /** `auth_time` (unix seconds) of the current login; undefined = unknown. */
+  authTime?: number;
 }
 
 export interface FakeRuntime extends AuthRuntime {
@@ -72,6 +74,7 @@ export function fakeRuntime(opts: FakeRuntimeOptions = {}): FakeRuntime {
   const routes: Record<string, RpcHandler> = { ...(opts.routes ?? {}) };
   const calls: FakeRuntime["calls"] = [];
   const state = opts.state ?? "authenticated";
+  let authTime = opts.authTime;
 
   const fetchImpl = async (url: string, init: any = {}) => {
     const rpc = url.split("/").pop() ?? "";
@@ -125,6 +128,11 @@ export function fakeRuntime(opts: FakeRuntimeOptions = {}): FakeRuntime {
     upload: vi.fn(),
     getRoles: vi.fn().mockResolvedValue(opts.roles ?? []),
     getClaims: vi.fn().mockResolvedValue(opts.claims ?? {}),
+    getAuthTime: vi.fn(() => authTime),
+    // Stands in for a sign-in that completes without leaving the page.
+    reauthenticate: vi.fn(async () => {
+      authTime = Math.floor(Date.now() / 1000);
+    }),
     prefetchDiscovery: vi.fn().mockResolvedValue(undefined),
     destroy: vi.fn(),
   } as unknown as FakeRuntime;

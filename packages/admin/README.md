@@ -139,14 +139,26 @@ no domain knowledge; it follows these rules:
   for an updated admin instead.
 - **Platform wizards.** `PLATFORM` wizards are shown only to platform
   operators.
-- **Re-authentication: confirmation only; server-side re-auth not yet
-  enforced.** For an action or save marked `reauth`, the widget currently
-  shows only a confirmation dialog. Nothing yet requires a fresh
-  login: no service checks how recently the caller signed in, and the widget
-  does not ask the auth runtime for a new sign-in. Fresh-login enforcement is
-  planned but not yet in place. It needs a server-side `auth_time` /
-  `max_age` check in the services, plus a `max_age=300` re-login from the
-  widget.
+- **Re-authentication (fresh login).** Sensitive calls need a sign-in from
+  the last 5 minutes, which the services check against the token's
+  `auth_time`:
+  - Before an action or save marked `reauth`, and before granting or removing
+    the Owner role (role changes, invites with Owner, removing an owner), the
+    widget reads `runtime.getAuthTime()` (falling back to the token claims).
+    If the login is older than 300 s or its time is unknown, an inline
+    "Sign in again" prompt appears; agreeing calls
+    `runtime.reauthenticate({ maxAge: 300 })`. Cancel sends nothing.
+  - Any write the server rejects with `unauthenticated` and a message starting
+    "fresh login required" shows the same prompt, signs in again and retries
+    the call once. A second rejection is shown as an error, with no further
+    sign-in.
+  - The auth runtime signs in by full-page redirect: the browser comes back
+    to the host page signed in, and the user opens the action and runs it
+    again (the console starts from its first view and typed values are not
+    kept). A runtime whose `reauthenticate()` resolves in place gets the call
+    sent automatically.
+  - The host's auth runtime must be `@stawi/auth-runtime` with
+    `reauthenticate()` and `getAuthTime()`.
 
 ### For manifest authors
 

@@ -64,6 +64,24 @@ describe("accessibility (axe)", () => {
     expect(await violations(container)).toEqual([]);
   });
 
+  it("sign-in-again prompt inside the remove dialog", async () => {
+    const { container } = render(
+      <AdminRoot
+        runtime={world({ roles: ["owner"], authTime: undefined })}
+        apiBaseUrl={API}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Ann Owner" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove access" }),
+    );
+    await within(dialog).findByRole("group", { name: /Sign in again/ });
+    expect(await violations(container)).toEqual([]);
+  });
+
   it("sign-in, empty and setup states", async () => {
     const signedOut = render(
       <AdminRoot

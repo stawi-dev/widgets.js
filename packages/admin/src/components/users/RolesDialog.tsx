@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useAdmin } from "../../context.js";
 import { friendlyError } from "../../services/friendly.js";
+import { isFreshLoginCancelled } from "../../services/fresh-login.js";
+import { useFreshLogin } from "../../hooks/use-fresh-login.js";
+import { OWNER_ROLE } from "../../roles.js";
 import type {
   Access,
   ServiceNamespace,
@@ -20,6 +23,7 @@ interface RolesDialogProps {
 
 export function RolesDialog(props: RolesDialogProps) {
   const { tenancy, t } = useAdmin();
+  const fresh = useFreshLogin();
   const [selected, setSelected] = useState(() => new Set(props.access.roles));
   const [rolesError, setRolesError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -50,7 +54,13 @@ export function RolesDialog(props: RolesDialogProps) {
     setBusy(true);
     try {
       const chosen = orderRoles(selected, props.roles);
-      const updated = await tenancy.setAccessRoles(props.access.id, chosen);
+      const ownerChanged =
+        props.access.roles.includes(OWNER_ROLE) !== chosen.includes(OWNER_ROLE);
+      const updated = await fresh.run(
+        t("reauth.roles"),
+        () => tenancy.setAccessRoles(props.access.id, chosen),
+        { sensitive: ownerChanged },
+      );
       // A response without `access` must not blank the row's id or roles.
       props.onSaved({
         ...props.access,
@@ -60,7 +70,7 @@ export function RolesDialog(props: RolesDialogProps) {
         roles: updated.roles.length > 0 ? updated.roles : chosen,
       });
     } catch (err) {
-      setServerError(friendlyError(err, t));
+      if (!isFreshLoginCancelled(err)) setServerError(friendlyError(err, t));
       setBusy(false);
     }
   }
@@ -80,6 +90,7 @@ export function RolesDialog(props: RolesDialogProps) {
           error={rolesError}
           disabled={busy}
         />
+        {fresh.prompt}
         {serverError && (
           <p role="alert" className="adm-error">
             {serverError}

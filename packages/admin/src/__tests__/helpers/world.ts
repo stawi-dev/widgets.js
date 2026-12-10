@@ -68,6 +68,9 @@ export function world(
     roles: opts.roles ?? ["admin"],
     claims: opts.claims ?? { sub: "p1", partition_id: "acme" },
     state: opts.state,
+    // A login from just now unless a test says otherwise.
+    authTime:
+      "authTime" in opts ? opts.authTime : Math.floor(Date.now() / 1000),
     routes: {
       ListAccess: () => [{ data: members.map(wire) }],
       ListServiceNamespaces: () => ({ data: NAMESPACES }),

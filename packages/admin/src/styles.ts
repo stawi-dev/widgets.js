@@ -551,12 +551,48 @@ const RULES = `
   background: color-mix(in srgb, var(--adm-ok) 9%, transparent);
 }
 
+/* ---------- Fresh-login prompt ---------- */
+
+.adm-reauth {
+  container-type: inline-size;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px;
+  padding: 14px 14px 12px; border-radius: var(--aiw-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--adm-role-owner) 40%, var(--aiw-border));
+  border-inline-start: 3px solid var(--adm-role-owner);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--adm-role-owner) 12%, transparent), transparent 70%),
+    var(--aiw-surface);
+}
+.adm-reauth__mark {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  color: var(--adm-role-owner);
+  background: color-mix(in srgb, var(--adm-role-owner) 16%, transparent);
+}
+.adm-reauth__text { min-width: 0; }
+.adm-reauth__title {
+  margin: 0; font-family: var(--adm-font-display); font-size: 17px; font-weight: 600;
+  line-height: 1.3; overflow-wrap: anywhere;
+}
+.adm-reauth__body { margin: 4px 0 0; font-size: 14px; color: var(--aiw-text-secondary); }
+.adm-reauth__actions {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  margin-top: 10px;
+}
+.adm-reauth__actions > .adm-btn { flex: 1 1 auto; }
+@container (min-width: 520px) {
+  .adm-reauth { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .adm-reauth__actions { grid-column: auto; margin-top: 0; flex-wrap: nowrap; }
+  .adm-reauth__actions > .adm-btn { flex: none; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .adm-dialog { animation: adm-sheet 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .adm-skeleton__row { animation: adm-shimmer 1.4s linear infinite; }
+  .adm-reauth { animation: adm-rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .adm-btn, .adm-nav__link { transition: background-color 120ms, color 120ms; }
 }
 @keyframes adm-sheet { from { transform: translateY(24px); opacity: 0; } }
+@keyframes adm-rise { from { transform: translateY(6px); opacity: 0; } }
 @keyframes adm-shimmer { to { background-position: -200% 0; } }
 
 @media (min-width: 640px) {

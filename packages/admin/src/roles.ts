@@ -1,7 +1,10 @@
 import type { ServiceNamespace } from "./services/tenancy-client.js";
 
+/** Granting or removing it needs a recent sign-in. */
+export const OWNER_ROLE = "owner";
+
 /** The partition roles every partition has, in display order. */
-export const STANDARD_ROLES = ["owner", "admin", "member"] as const;
+export const STANDARD_ROLES = [OWNER_ROLE, "admin", "member"] as const;
 
 /** Bound to service accounts only; never offered to people. */
 const HIDDEN_ROLES = new Set(["service"]);
