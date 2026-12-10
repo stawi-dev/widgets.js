@@ -172,6 +172,11 @@ jobs:
             gh release create "$TAG" --generate-notes
           fi
           gh release upload "$TAG" "$RUNNER_TEMP"/tarballs/*.tgz --clobber
+          # Release Drafter keeps a draft under the next tag name, so the
+          # release found above can be a draft. Publish it on the pushed tag.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$TAG" --draft=false --verify-tag
+          fi
 
       - name: Fail if any package did not publish
         if: always() && steps.publish.outputs.failed != ''
