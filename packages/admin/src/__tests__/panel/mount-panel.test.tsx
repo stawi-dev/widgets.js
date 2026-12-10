@@ -216,16 +216,87 @@ describe("mount in panel mode", () => {
     ]);
   });
 
-  it("reports a panel opened by its hash at mount, and a hash that moves away", async () => {
+  it("reports a hash-opened panel after mount() returns, and keeps a foreign hash on close", async () => {
     history.replaceState(null, "", "/#stawi-admin/payments");
-    const onOpenChange = vi.fn();
-    await mountPanel({ onOpenChange });
-    expect(onOpenChange.mock.calls).toEqual([[true]]);
+    const seen: [boolean, boolean, string][] = [];
+    let admin: MountHandle | undefined;
+    let syncCalls = -1;
+    await act(async () => {
+      admin = mount({
+        apiBaseUrl: API,
+        runtime: setupWorld({ manifests: [tenancyManifest] }),
+        mode: "panel",
+        // Uses the handle: only possible once mount() has returned.
+        onOpenChange: (open) =>
+          seen.push([open, admin!.isOpen(), location.hash]),
+      });
+      handle = admin;
+      syncCalls = seen.length;
+    });
+    expect(syncCalls).toBe(0);
+    expect(seen).toEqual([[true, true, "#stawi-admin/payments"]]);
+
     await act(async () => {
       location.hash = "#pricing";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
+    // Someone else's hash is left as it is, also when the host hears.
+    expect(seen[1]).toEqual([false, false, "#pricing"]);
+    expect(location.hash).toBe("#pricing");
+  });
+
+  it("on a hash-routed host the callback sees the host's own hash at close", async () => {
+    history.replaceState(null, "", "/app#/dashboard");
+    const seen: [boolean, string][] = [];
+    const h = await mountPanel({
+      onOpenChange: (open) => seen.push([open, location.hash]),
+    });
+    await act(async () => h.open("payments"));
+    act(() => h.close());
+    expect(seen).toEqual([
+      [true, "#/dashboard"],
+      [false, "#/dashboard"],
+    ]);
+  });
+
+  it("closes an open panel on unmount: a last false, and its hash goes", async () => {
+    const onOpenChange = vi.fn();
+    const h = await mountPanel({ onOpenChange });
+    await act(async () => h.open("members"));
+    expect(location.hash).toBe("#stawi-admin/members");
+    act(() => h.unmount());
+    handle = undefined;
     expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(location.hash).toBe("");
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("handles close() called from inside onOpenChange(true)", async () => {
+    const calls: boolean[] = [];
+    const ref: { admin?: MountHandle } = {};
+    ref.admin = await mountPanel({
+      onOpenChange: (open) => {
+        calls.push(open);
+        if (open) ref.admin!.close();
+      },
+    });
+    await act(async () => ref.admin!.open());
+    expect(calls).toEqual([true, false]);
+    expect(ref.admin.isOpen()).toBe(false);
+    expect(dialog()).toBeNull();
+    expect(location.hash).toBe("");
+  });
+
+  it("never calls onOpenChange in the inline mode", async () => {
+    const onOpenChange = vi.fn();
+    await act(async () => {
+      handle = mount({ apiBaseUrl: API, runtime: setupWorld(), onOpenChange });
+    });
+    handle!.open("payments");
+    handle!.close();
+    act(() => handle!.unmount());
+    handle = undefined;
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("survives a throwing onOpenChange and stops calling it after unmount", async () => {
@@ -238,10 +309,12 @@ describe("mount in panel mode", () => {
     expect(h.isOpen()).toBe(true);
     expect(dialog()).not.toBeNull();
     expect(err).toHaveBeenCalled();
+    // Unmount closes the open panel: one more (throwing) call, then none.
     act(() => h.unmount());
     handle = undefined;
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
     h.close();
-    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
     err.mockRestore();
   });
 
