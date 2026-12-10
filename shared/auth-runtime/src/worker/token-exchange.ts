@@ -33,11 +33,13 @@ function parseTokenBody(data: TokenEndpointResponse): TokenSet {
       "missing access_token or refresh_token",
     );
   }
+  const receivedAt = Date.now();
   return {
     accessToken,
     refreshToken,
     tokenType,
-    expiresAt: Date.now() + expiresIn * 1000,
+    receivedAt,
+    expiresAt: receivedAt + expiresIn * 1000,
     idToken: typeof data.id_token === "string" ? data.id_token : undefined,
   };
 }

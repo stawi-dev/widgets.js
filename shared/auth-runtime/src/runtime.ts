@@ -100,14 +100,26 @@ export interface AuthRuntime {
    * `max_age=<maxAge>` (seconds, default 300), so the IdP asks for the
    * user's credentials again even when it holds a session.
    *
-   * The page navigates away, so the returned promise does not resolve in
-   * this page: the callback page's `completeRedirect()` stores the fresh
-   * tokens (replacing the old ones) and returns the user to where they
-   * were. Rejects with `INVALID_CONFIG` when `maxAge` is not a positive
-   * integer, and with the same errors as sign-in when the redirect cannot
-   * start.
+   * Sign-in is a redirect, so the returned promise never resolves on this
+   * page: the page navigates away and whatever is in memory is lost. On
+   * the callback page `completeRedirect()` replaces the stored tokens with
+   * the fresh ones and returns the user to the same path and query. It
+   * refuses them with `REAUTH_REJECTED`, keeping the old session, when
+   * they are for a different user (`sub`) or their login (`auth_time`) is
+   * older than this request. Rejects with `INVALID_CONFIG` when `maxAge` is
+   * not a positive integer, and with the same errors as sign-in when the
+   * redirect cannot start.
    */
   reauthenticate(opts?: { maxAge?: number }): Promise<void>;
+  /**
+   * Seconds since the user's last interactive login, measured on the
+   * server's clock: `iat - auth_time` of the access token in memory plus
+   * the device time since that token arrived, so a wrong device clock does
+   * not skew it. Falls back to the device clock without `iat`. `undefined`
+   * when there is no access token yet or it has no `auth_time`; after a
+   * page load call `getClaims()` first.
+   */
+  getLoginAge(): number | undefined;
   /**
    * The `auth_time` claim (unix seconds of the user's last interactive
    * login) of the access token held in memory, or `undefined` when there
@@ -339,10 +351,24 @@ export function createAuthRuntime(config: AuthConfig): AuthRuntime {
         );
       }
       const core = await corePromise;
-      await startRedirect(cfg, core, { prompt: "login", maxAge });
+      // The callback refuses tokens for another user or an older login.
+      let sub: string | undefined;
+      if (core.state === "authenticated") {
+        const claims = await core.getClaims().catch(() => undefined);
+        if (typeof claims?.sub === "string") sub = claims.sub;
+      }
+      await startRedirect(
+        cfg,
+        core,
+        { prompt: "login", maxAge },
+        { sub, requestedAt: Date.now() },
+      );
     },
     getAuthTime() {
       return coreRef?.getAuthTime();
+    },
+    getLoginAge() {
+      return coreRef?.getLoginAge();
     },
     async logout(options?: { redirectToIdP?: boolean }) {
       const logoutResult = await (await corePromise).logout();

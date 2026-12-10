@@ -217,8 +217,9 @@ describe("reauthenticate", () => {
   });
 
   it("replaces the stored tokens with the fresh ones once the callback completes", async () => {
+    const now = Math.floor(Date.now() / 1000);
     const oldToken = jwt({ sub: "u1", auth_time: 1_000 });
-    const freshToken = jwt({ sub: "u1", auth_time: 2_000 });
+    const freshToken = jwt({ sub: "u1", auth_time: now, iat: now });
     const fetchMock = mockTokenEndpoint([oldToken, freshToken]);
     const rt = createAuthRuntime(config);
     await waitForState(rt, "unauthenticated");
@@ -228,8 +229,8 @@ describe("reauthenticate", () => {
 
     const authUrl = await signInThroughRedirect(rt, () => rt.reauthenticate());
     expect(authUrl.searchParams.get("prompt")).toBe("login");
-    expect(rt.getAuthTime()).toBe(2_000);
-    expect((await rt.getClaims()).auth_time).toBe(2_000);
+    expect(rt.getAuthTime()).toBe(now);
+    expect((await rt.getClaims()).auth_time).toBe(now);
 
     await rt.fetch("/x");
     const apiCall = fetchMock.mock.calls.find(([u]) =>
@@ -239,6 +240,125 @@ describe("reauthenticate", () => {
     expect(headers.Authorization ?? headers.authorization).toBe(
       `Bearer ${freshToken}`,
     );
+    rt.destroy();
+  });
+});
+
+describe("step-up callback checks", () => {
+  async function stepUpWith(fresh: Record<string, unknown>) {
+    const oldToken = jwt({ sub: "u1", auth_time: 1_000, iat: 1_000 });
+    const fetchMock = mockTokenEndpoint([oldToken, jwt(fresh)]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+    await signInThroughRedirect(rt, () => rt.ensureAuthenticated());
+    const outcome = await signInThroughRedirect(rt, () =>
+      rt.reauthenticate(),
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    return { rt, outcome, fetchMock, oldToken };
+  }
+
+  async function expectOldTokensKept(
+    rt: ReturnType<typeof createAuthRuntime>,
+    fetchMock: ReturnType<typeof mockTokenEndpoint>,
+    oldToken: string,
+  ) {
+    expect(rt.getAuthTime()).toBe(1_000);
+    await rt.fetch("/x");
+    const apiCall = fetchMock.mock.calls.find(([u]) =>
+      String(u).startsWith("https://a/x"),
+    )!;
+    const headers = apiCall[1]!.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(`Bearer ${oldToken}`);
+  }
+
+  it("refuses tokens for a different user and keeps the old ones", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { rt, outcome, fetchMock, oldToken } = await stepUpWith({
+      sub: "u2",
+      auth_time: now,
+      iat: now,
+    });
+    expect(outcome).toMatchObject({ code: "REAUTH_REJECTED" });
+    await expectOldTokensKept(rt, fetchMock, oldToken);
+    rt.destroy();
+  });
+
+  it("refuses a login older than the reauth request and keeps the old ones", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { rt, outcome, fetchMock, oldToken } = await stepUpWith({
+      sub: "u1",
+      auth_time: now - 600,
+      iat: now,
+    });
+    expect(outcome).toMatchObject({ code: "REAUTH_REJECTED" });
+    await expectOldTokensKept(rt, fetchMock, oldToken);
+    rt.destroy();
+  });
+
+  it("judges the login by the server clock, not the device clock", async () => {
+    // Server clock 10 minutes behind the device: the login is fresh (iat and
+    // auth_time agree) even though both are far in the device's past.
+    const serverNow = Math.floor(Date.now() / 1000) - 600;
+    const { rt, outcome } = await stepUpWith({
+      sub: "u1",
+      auth_time: serverNow,
+      iat: serverNow + 2,
+    });
+    expect(outcome).toBeNull();
+    expect(rt.getAuthTime()).toBe(serverNow);
+    rt.destroy();
+  });
+
+  it("refuses a token without auth_time", async () => {
+    const { rt, outcome } = await stepUpWith({ sub: "u1" });
+    expect(outcome).toMatchObject({ code: "REAUTH_REJECTED" });
+    expect(rt.getAuthTime()).toBe(1_000);
+    rt.destroy();
+  });
+});
+
+describe("getLoginAge", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is the login's age at issue plus the time since the token arrived", async () => {
+    // Server clock is an hour behind the device; the age ignores the gap.
+    const serverNow = Math.floor(Date.now() / 1000) - 3_600;
+    mockTokenEndpoint([
+      jwt({ sub: "u1", auth_time: serverNow - 40, iat: serverNow }),
+    ]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+    expect(rt.getLoginAge()).toBeUndefined();
+    await signInThroughRedirect(rt, () => rt.ensureAuthenticated());
+    expect(rt.getLoginAge()).toBeGreaterThanOrEqual(40);
+    expect(rt.getLoginAge()).toBeLessThan(42);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 100_000 });
+    expect(rt.getLoginAge()).toBeGreaterThanOrEqual(140);
+    expect(rt.getLoginAge()).toBeLessThan(142);
+    rt.destroy();
+  });
+
+  it("uses the device clock when the token has no iat", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    mockTokenEndpoint([jwt({ sub: "u1", auth_time: now - 50 })]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+    await signInThroughRedirect(rt, () => rt.ensureAuthenticated());
+    expect(rt.getLoginAge()).toBeGreaterThanOrEqual(50);
+    expect(rt.getLoginAge()).toBeLessThan(52);
+    rt.destroy();
+  });
+
+  it("is undefined without auth_time", async () => {
+    mockTokenEndpoint([jwt({ sub: "u1", iat: 5 })]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+    await signInThroughRedirect(rt, () => rt.ensureAuthenticated());
+    expect(rt.getLoginAge()).toBeUndefined();
     rt.destroy();
   });
 });
