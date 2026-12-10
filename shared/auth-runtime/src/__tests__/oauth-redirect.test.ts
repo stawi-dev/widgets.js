@@ -40,14 +40,19 @@ function makeCore(
 // Object.defineProperty. Replacing the entire `location` property on
 // `window` is the cleanest jsdom-friendly route. Helper keeps the
 // per-test setup terse.
+const ORIGIN = "https://app.example";
+
 function stubLocation(parts: {
   pathname?: string;
   search?: string;
+  hash?: string;
   assign?: (url: string) => void;
 }): void {
   const fake = {
+    origin: ORIGIN,
     pathname: parts.pathname ?? "/",
     search: parts.search ?? "",
+    hash: parts.hash ?? "",
     assign: parts.assign ?? (() => {}),
   } as unknown as Location;
   Object.defineProperty(window, "location", {
@@ -235,5 +240,84 @@ describe("completeRedirect", () => {
     const core = makeCore({ completeAuth });
     await expect(completeRedirect(cfg, core)).rejects.toThrow();
     expect(sessionStorage.getItem(__redirectInternals.STASH_KEY)).toBeNull();
+  });
+});
+
+describe("returnTo stays on this origin", () => {
+  let originalLocation: Location;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    originalLocation = window.location;
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    });
+  });
+
+  async function storedFrom(parts: {
+    pathname: string;
+    search?: string;
+    hash?: string;
+  }): Promise<string> {
+    stubLocation({ ...parts, assign: () => {} });
+    void startRedirect(cfg, makeCore());
+    await new Promise((r) => setTimeout(r, 0));
+    return JSON.parse(sessionStorage.getItem(__redirectInternals.STASH_KEY)!)
+      .returnTo;
+  }
+
+  async function returnedFor(returnTo: string): Promise<string> {
+    sessionStorage.setItem(
+      __redirectInternals.STASH_KEY,
+      JSON.stringify({ state: "STATE", verifier: "V", returnTo }),
+    );
+    stubLocation({ pathname: "/auth/callback", search: "?code=c&state=STATE" });
+    return (await completeRedirect(cfg, makeCore())).returnTo;
+  }
+
+  it("round-trips a path with query and hash", async () => {
+    const stored = await storedFrom({
+      pathname: "/jobs/",
+      search: "?from=nav",
+      hash: "#admin/setup/checkout.methods",
+    });
+    expect(stored).toBe("/jobs/?from=nav#admin/setup/checkout.methods");
+    expect(await returnedFor(stored)).toBe(stored);
+  });
+
+  it.each([
+    "//evil.com",
+    "//evil.com/path",
+    "/\\evil.com",
+    "/\t/evil.com",
+    "https://evil.com",
+    "https://evil.com/jobs/",
+    "javascript:alert(1)",
+    "/%2F%2Fevil.com",
+    "/%5Cevil.com",
+    "/%2f/evil.com",
+    "jobs/relative",
+    "",
+  ])("hands back / for a stashed %j", async (bad) => {
+    expect(await returnedFor(bad)).toBe("/");
+  });
+
+  it("does not store a page path that reads as another host", async () => {
+    expect(await storedFrom({ pathname: "//evil.com/x" })).toBe("/");
+    expect(await storedFrom({ pathname: "/\\evil.com" })).toBe("/");
+  });
+
+  it("hands back / for a non-string returnTo", async () => {
+    sessionStorage.setItem(
+      __redirectInternals.STASH_KEY,
+      JSON.stringify({ state: "STATE", verifier: "V", returnTo: 42 }),
+    );
+    stubLocation({ pathname: "/auth/callback", search: "?code=c&state=STATE" });
+    expect((await completeRedirect(cfg, makeCore())).returnTo).toBe("/");
   });
 });
