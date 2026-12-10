@@ -43,11 +43,13 @@ function makeCore(
 function stubLocation(parts: {
   pathname?: string;
   search?: string;
+  hash?: string;
   assign?: (url: string) => void;
 }): void {
   const fake = {
     pathname: parts.pathname ?? "/",
     search: parts.search ?? "",
+    hash: parts.hash ?? "",
     assign: parts.assign ?? (() => {}),
   } as unknown as Location;
   Object.defineProperty(window, "location", {
@@ -91,6 +93,25 @@ describe("startRedirect", () => {
       verifier: "VERIFIER",
       returnTo: "/jobs/?from=nav",
     });
+  });
+
+  it("keeps the hash in returnTo and hands it back on the callback", async () => {
+    stubLocation({
+      pathname: "/jobs/",
+      search: "?from=nav",
+      hash: "#admin/setup/checkout.methods",
+      assign: assignSpy,
+    });
+    void startRedirect(cfg, makeCore());
+    await new Promise((r) => setTimeout(r, 0));
+    const stash = JSON.parse(
+      sessionStorage.getItem(__redirectInternals.STASH_KEY)!,
+    );
+    expect(stash.returnTo).toBe("/jobs/?from=nav#admin/setup/checkout.methods");
+
+    stubLocation({ pathname: "/auth/callback", search: "?code=c&state=STATE" });
+    const { returnTo } = await completeRedirect(cfg, makeCore());
+    expect(returnTo).toBe("/jobs/?from=nav#admin/setup/checkout.methods");
   });
 
   it("throws OAUTH_REDIRECT_STORAGE_MISSING when sessionStorage.setItem fails", async () => {

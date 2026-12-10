@@ -462,6 +462,9 @@ describe("field types, secrets and actions", () => {
       name: "Sign in again to continue",
     });
     expect(prompt.textContent).toMatch(/last 5 minutes/);
+    // Nothing to cancel here, so Escape must not close a surrounding panel.
+    expect(prompt.hasAttribute("data-no-escape")).toBe(true);
+    expect(within(prompt).queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(screen.queryByLabelText("Title")).toBeNull();
     expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
     expect(calls(runtime, "GetSettings")).toHaveLength(0);

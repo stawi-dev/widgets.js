@@ -408,6 +408,7 @@ describe("Users & roles", () => {
       const dialog = await openRoles(runtime, "Bob Member");
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
       const gate = await gateIn(dialog);
+      expect(gate.hasAttribute("data-no-escape")).toBe(false);
       expect(within(dialog).queryByRole("checkbox")).toBeNull();
       expect(
         within(dialog).queryByRole("button", { name: "Save roles" }),

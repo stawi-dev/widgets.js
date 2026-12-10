@@ -207,6 +207,8 @@ export function FreshLoginPrompt(props: PromptProps) {
     <div
       className="adm-reauth"
       role="group"
+      // With nothing to cancel, Escape must not close the panel around it.
+      data-no-escape={props.onCancel ? undefined : ""}
       aria-labelledby={titleId}
       aria-describedby={bodyId}
       onKeyDown={(e) => {

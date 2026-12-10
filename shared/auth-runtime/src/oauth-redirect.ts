@@ -81,7 +81,10 @@ export async function startRedirect(
   const returnTo = (() => {
     try {
       const loc = window.location;
-      const path = (loc.pathname || "/") + (loc.search || "");
+      // The hash too: widgets such as the admin panel read it at mount, and
+      // the callback page returns here with a real navigation.
+      const path =
+        (loc.pathname || "/") + (loc.search || "") + (loc.hash || "");
       return path.startsWith("/") ? path : "/";
     } catch {
       return "/";
