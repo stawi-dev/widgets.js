@@ -89,6 +89,20 @@ Supported `data-*` attributes:
 | `data-gravatar`            | `gravatar`          | Presence or `"true"`/`"1"` → opt in to Gravatar.           |
 | `data-tokens`              | `tokens`            | JSON string of `ProfileWidgetThemedTokens`.                |
 
+### Admin settings menu item
+
+Pass `adminPanel` to put an "Admin settings" item in the profile menu. It is
+shown only when the signed-in token's roles include `owner`, `admin` or
+`internal` (platform operator), the same roles that see the `adminPanelUrl`
+link, which it replaces when both are set. Clicking it closes the menu and
+calls your function. The profile widget does not depend on `@stawi/admin`;
+wire the two together in the host:
+
+```ts
+const admin = StawiAdmin.mount({ runtime, apiBaseUrl, mode: "panel" });
+StawiProfile.mount({ installationId, runtime, adminPanel: () => admin.open() });
+```
+
 ---
 
 ## Props
@@ -104,6 +118,7 @@ Supported `data-*` attributes:
 | `logoutRedirectUri` | `string`                                                                  | current page      | Registered URL to return to after full OIDC logout.                          |
 | `theme`             | `"light" \| "dark" \| "auto"`                                             | `"auto"`          | Applies a preset color palette; `"auto"` follows `prefers-color-scheme`.     |
 | `adminPanelUrl`     | `string`                                                                  | —                 | Validated against `http(s)`; shown as an admin link in the popover.          |
+| `adminPanel`        | `() => void`                                                              | —                 | Shows "Admin settings" in the menu and calls this; see below.                |
 | `onLogout`          | `() => void`                                                              | —                 | Invoked after a successful logout.                                           |
 | `tokens`            | `ProfileWidgetThemedTokens`                                               | —                 | Design-token overrides; supports optional `dark` / `light` branches.         |
 | `css`               | `string`                                                                  | —                 | Raw CSS appended after tokens — ultimate escape hatch.                       |

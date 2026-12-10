@@ -18,6 +18,7 @@ export function ProfileWidgetRoot({
   apiBaseUrl,
   logoutRedirectUri,
   adminPanelUrl,
+  adminPanel,
   onLogout,
   locale,
   gravatar,
@@ -50,7 +51,11 @@ export function ProfileWidgetRoot({
           logoutRedirectUri={logoutRedirectUri}
           runtime={runtime}
         >
-          <AuthGate adminPanelUrl={adminPanelUrl} onLogout={onLogout} />
+          <AuthGate
+            adminPanelUrl={adminPanelUrl}
+            adminPanel={adminPanel}
+            onLogout={onLogout}
+          />
         </AuthProvider>
       </HooksContext.Provider>
     </ErrorBoundary>

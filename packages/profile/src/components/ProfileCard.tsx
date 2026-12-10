@@ -12,10 +12,15 @@ import { VerifyBanner } from "./VerifyBanner.js";
 
 interface ProfileCardProps {
   adminPanelUrl?: string;
+  onOpenAdminPanel?: () => void;
   onLogout?: () => void;
 }
 
-export function ProfileCard({ adminPanelUrl, onLogout }: ProfileCardProps) {
+export function ProfileCard({
+  adminPanelUrl,
+  onOpenAdminPanel,
+  onLogout,
+}: ProfileCardProps) {
   const { state } = useProfile();
   const pending = state.pendingVerification;
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -66,7 +71,12 @@ export function ProfileCard({ adminPanelUrl, onLogout }: ProfileCardProps) {
 
       <ContactMethods />
 
-      {adminPanelUrl && <AdminPanelButton adminPanelUrl={adminPanelUrl} />}
+      {(adminPanelUrl || onOpenAdminPanel) && (
+        <AdminPanelButton
+          adminPanelUrl={adminPanelUrl}
+          onOpenAdminPanel={onOpenAdminPanel}
+        />
+      )}
 
       <LogoutButton onLogout={onLogout} />
 
