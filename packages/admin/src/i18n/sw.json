@@ -2,6 +2,7 @@
   "auth.signIn": "Ingia",
   "auth.prompt": "Ingia ili kusimamia kitengo hiki.",
   "auth.noPartition": "Kuingia kwako hakuonyeshi kitengo. Toka kisha uingie tena kupitia tovuti ya shirika lako.",
+  "auth.callerError": "Imeshindwa kupakia maelezo ya akaunti yako. Kagua muunganisho wako kisha ujaribu tena.",
   "shell.title": "Usimamizi",
   "shell.nav": "Usimamizi",
   "shell.menu": "Menyu",

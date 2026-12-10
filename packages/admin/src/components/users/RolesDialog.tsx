@@ -49,11 +49,16 @@ export function RolesDialog(props: RolesDialogProps) {
     }
     setBusy(true);
     try {
-      const updated = await tenancy.setAccessRoles(
-        props.access.id,
-        orderRoles(selected, props.roles),
-      );
-      props.onSaved({ ...props.access, ...updated, roles: updated.roles });
+      const chosen = orderRoles(selected, props.roles);
+      const updated = await tenancy.setAccessRoles(props.access.id, chosen);
+      // A response without `access` must not blank the row's id or roles.
+      props.onSaved({
+        ...props.access,
+        id: updated.id || props.access.id,
+        profileId: updated.profileId || props.access.profileId,
+        state: updated.state ?? props.access.state,
+        roles: updated.roles.length > 0 ? updated.roles : chosen,
+      });
     } catch (err) {
       setServerError(friendlyError(err, t));
       setBusy(false);

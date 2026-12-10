@@ -8,6 +8,7 @@ const NETWORK = new Set([
   "unavailable",
   "deadline_exceeded",
 ]);
+const LAST_OWNER = /at least one (active )?owner/i;
 const SIGN_IN = new Set([
   "unauthenticated",
   "TOKEN_EXPIRED",
@@ -20,17 +21,23 @@ export function friendlyError(err: unknown, t: Translator): string {
   const e = toAdminError(err);
   switch (e.code) {
     case "failed_precondition":
-      return /owner/i.test(e.message)
+      // Tenancy's last-owner guard says "at least one owner".
+      return LAST_OWNER.test(e.message)
         ? t("errors.lastOwner")
         : t("errors.precondition");
     case "permission_denied":
     case "API_FORBIDDEN":
-      return t("errors.permission");
+      // Tenancy refuses owner grants by non-owners with a message naming the role.
+      return /\bowner\b/i.test(e.message)
+        ? t("roles.ownerLocked")
+        : t("errors.permission");
     case "invalid_argument":
+    case "API_VALIDATION":
       return t("errors.invalid");
     case "already_exists":
       return t("errors.exists");
     case "not_found":
+    case "API_NOT_FOUND":
       return t("errors.notFound");
   }
   if (SIGN_IN.has(e.code)) return t("errors.signIn");

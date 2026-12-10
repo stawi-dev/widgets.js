@@ -29,14 +29,20 @@ export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
   const [partitionId, setPartitionId] = useState("");
   const [partitionName, setPartitionName] = useState<string | undefined>();
   const [view, setView] = useState<AdminView>(initialView);
+  const [callerFailed, setCallerFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
-    void readCaller(runtime).then((c) => {
-      if (!live) return;
-      setCaller(c);
-      setPartitionId((c.isOperator && requestedPartitionId) || c.partitionId);
-    });
+    setCallerFailed(false);
+    readCaller(runtime).then(
+      (c) => {
+        if (!live) return;
+        setCaller(c);
+        setPartitionId((c.isOperator && requestedPartitionId) || c.partitionId);
+      },
+      () => live && setCallerFailed(true),
+    );
     // The catalogue only widens the role list; without it the standard
     // roles still work, so a failure here is not shown.
     tenancy.listServiceNamespaces().then(
@@ -46,7 +52,7 @@ export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
     return () => {
       live = false;
     };
-  }, [runtime, tenancy, requestedPartitionId]);
+  }, [runtime, tenancy, requestedPartitionId, attempt]);
 
   useEffect(() => {
     if (!caller?.isOperator) return;
@@ -84,6 +90,20 @@ export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
 
   const choose = useCallback((id: string) => setPartitionId(id), []);
 
+  if (!caller && callerFailed) {
+    return (
+      <div role="alert" className="adm-banner adm-banner--error adm-pad">
+        <span>{t("auth.callerError")}</span>
+        <button
+          type="button"
+          className="adm-btn"
+          onClick={() => setAttempt((n) => n + 1)}
+        >
+          {t("users.retry")}
+        </button>
+      </div>
+    );
+  }
   if (!caller) {
     return (
       <div className="adm-loading" role="status">

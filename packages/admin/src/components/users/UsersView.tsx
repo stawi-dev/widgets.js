@@ -154,25 +154,29 @@ export function UsersView({
 
       {load.kind === "ready" && members.length > 0 && (
         <>
-          <table className="adm-table">
-            <thead>
-              <tr>
-                <th scope="col">{t("users.col.person")}</th>
-                <th scope="col">{t("users.col.roles")}</th>
-                <th scope="col">
+          <table className="adm-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  {t("users.col.person")}
+                </th>
+                <th scope="col" role="columnheader">
+                  {t("users.col.roles")}
+                </th>
+                <th scope="col" role="columnheader">
                   <span className="adm-sr">{t("users.col.actions")}</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {visible.map((a) => {
                 const p = people.get(a.profileId);
                 const name = nameOf(a);
                 const contact = p?.name ? (p.email ?? p.phone) : undefined;
                 const isYou = a.profileId === caller.profileId;
                 return (
-                  <tr key={a.id}>
-                    <td>
+                  <tr key={a.id} role="row">
+                    <td role="cell">
                       <div className="adm-person">
                         <span className="adm-avatar" aria-hidden="true">
                           {initials(name)}
@@ -197,7 +201,7 @@ export function UsersView({
                         </span>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell">
                       {a.roles.length === 0 ? (
                         <span className="adm-hint">{t("users.noRoles")}</span>
                       ) : (
@@ -214,7 +218,7 @@ export function UsersView({
                         </ul>
                       )}
                     </td>
-                    <td>
+                    <td role="cell">
                       <div className="adm-row-actions">
                         <button
                           type="button"

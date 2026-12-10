@@ -41,11 +41,15 @@ export function toAdminError(err: unknown): AdminError {
     raw && typeof raw.message === "string" ? raw.message : String(err);
   const start = message.indexOf("{");
   if (start !== -1) {
+    const body = message.slice(start);
     try {
-      const embedded = fromConnectError(JSON.parse(message.slice(start)));
+      const embedded = fromConnectError(JSON.parse(body));
       if (embedded) return embedded;
     } catch {
-      // Not JSON: fall back to the transport error below.
+      // The runtime cuts bodies at 200 characters, which breaks the JSON;
+      // the Connect code leads the body, so it usually survives the cut.
+      const code = /"code"\s*:\s*"([a-z_]+)"/.exec(body)?.[1];
+      if (code) return adminError(code, message);
     }
   }
   const code = raw && typeof raw.code === "string" ? raw.code : "unknown";

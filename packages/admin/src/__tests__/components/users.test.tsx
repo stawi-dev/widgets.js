@@ -370,7 +370,10 @@ describe("Users & roles", () => {
       world({
         routes: {
           RemoveAccess: () => {
-            throw new RpcFailure("failed_precondition", "last owner");
+            throw new RpcFailure(
+              "failed_precondition",
+              "a partition must keep at least one owner",
+            );
           },
         },
       }),
@@ -395,5 +398,46 @@ describe("Users & roles", () => {
     expect(within(moderator).getByText("Opportunities")).toBeTruthy();
     expect(within(moderator).getByText("Moderation manage")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Service" })).toBeNull();
+  });
+
+  it("keeps the row's id and chosen roles when the response omits access", async () => {
+    const runtime = world({ routes: { SetAccessRoles: () => ({}) } });
+    renderAdmin(runtime);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Change roles for Bob Member",
+      }),
+    );
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /^Moderator/ }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save roles" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      within(await memberRow("Bob Member")).getByText("Moderator"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Bob Member" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Remove access",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Bob Member")).toBeNull());
+    expect(runtime.calls.find((c) => c.rpc === "RemoveAccess")!.body).toEqual({
+      id: "acc2",
+    });
+  });
+
+  it("keeps table semantics explicit for the phone card layout", async () => {
+    renderAdmin(world());
+    const row = await memberRow("Ann Owner");
+    expect(row.getAttribute("role")).toBe("row");
+    expect(row.closest("table")!.getAttribute("role")).toBe("table");
+    expect(row.querySelectorAll('[role="cell"]').length).toBe(3);
+    expect(
+      screen.getAllByRole("columnheader").map((h) => h.getAttribute("role")),
+    ).toEqual(["columnheader", "columnheader", "columnheader"]);
   });
 });

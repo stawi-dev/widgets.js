@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { AdminRoot } from "../../components/AdminRoot.js";
 import { world } from "../helpers/world.js";
 
@@ -92,5 +98,17 @@ describe("admin shell", () => {
     expect(
       await screen.findByRole("link", { name: "Watumiaji na majukumu" }),
     ).toBeTruthy();
+  });
+
+  it("shows a retryable error when the caller cannot be read", async () => {
+    const runtime = world();
+    vi.mocked(runtime.getRoles)
+      .mockRejectedValueOnce(new Error("worker gone"))
+      .mockResolvedValue(["admin"]);
+    render(<AdminRoot runtime={runtime} apiBaseUrl={API} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/couldn't load your account/i);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Ann Owner")).toBeTruthy();
   });
 });

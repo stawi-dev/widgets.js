@@ -2,6 +2,7 @@
   "auth.signIn": "Sign in",
   "auth.prompt": "Sign in to manage this partition.",
   "auth.noPartition": "Your sign-in does not name a partition. Sign out and sign in again from your organisation's site.",
+  "auth.callerError": "We couldn't load your account details. Check your connection and try again.",
   "shell.title": "Admin",
   "shell.nav": "Admin",
   "shell.menu": "Menu",
