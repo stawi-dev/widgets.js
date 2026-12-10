@@ -32,7 +32,9 @@ const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 export interface WorkerCore {
   state: AuthState;
   namespace: string;
-  prepareAuth(): Promise<{ authUrl: string; state: string; verifier: string }>;
+  prepareAuth(
+    opts?: AuthRequestOptions,
+  ): Promise<{ authUrl: string; state: string; verifier: string }>;
   completeAuth(args: {
     code: string;
     verifier: string;
@@ -68,10 +70,19 @@ export interface WorkerCore {
   }>;
   getRoles(): Promise<string[]>;
   getClaims(): Promise<Record<string, unknown>>;
+  /** `auth_time` of the access token held in memory, if it carries one. */
+  getAuthTime(): number | undefined;
   logout(): Promise<{ endSessionUrl?: string }>;
   destroy(): void;
   onState(cb: (s: AuthState) => void): () => void;
   onSecurity(cb: (e: SecurityEvent) => void): () => void;
+}
+
+/** Extra authorize-request parameters for a step-up sign-in. */
+export interface AuthRequestOptions {
+  prompt?: "login";
+  /** Seconds; becomes `max_age`. */
+  maxAge?: number;
 }
 
 export async function createWorkerCore(
@@ -199,7 +210,7 @@ export async function createWorkerCore(
 
   // ----- handlers -----
 
-  async function prepareAuth() {
+  async function prepareAuth(opts?: AuthRequestOptions) {
     const { verifier, challenge } = await generatePkcePair();
     const s = crypto.randomUUID();
     const d = await getDiscovery(cfg.idpBaseUrl, cfg.timeouts);
@@ -214,6 +225,9 @@ export async function createWorkerCore(
     if (cfg.installationId)
       u.searchParams.set("installation_id", cfg.installationId);
     if (supportsDpop(d)) u.searchParams.set("dpop_jkt", "-"); // hydra hint
+    if (opts?.prompt) u.searchParams.set("prompt", opts.prompt);
+    if (opts?.maxAge !== undefined)
+      u.searchParams.set("max_age", String(opts.maxAge));
     return { authUrl: u.toString(), state: s, verifier };
   }
 
@@ -419,6 +433,16 @@ export async function createWorkerCore(
     return decodeJwtPayload(fresh.accessToken);
   }
 
+  function getAuthTime(): number | undefined {
+    if (!tokens?.accessToken) return undefined;
+    try {
+      const v = decodeJwtPayload(tokens.accessToken).auth_time;
+      return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   function buildEndSessionUrl(endpoint: string, idTokenHint?: string): string {
     const url = new URL(endpoint);
     url.searchParams.set("client_id", cfg.clientId);
@@ -506,6 +530,7 @@ export async function createWorkerCore(
     upload: apiUpload,
     getRoles,
     getClaims,
+    getAuthTime,
     logout,
     destroy,
     onState: (cb) => {

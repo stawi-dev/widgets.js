@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from "./shared/types.js";
 import { AuthError } from "./shared/errors.js";
-import type { WorkerCore } from "./worker/auth-worker.js";
+import type { AuthRequestOptions, WorkerCore } from "./worker/auth-worker.js";
 
 // sessionStorage key. The version suffix lets us bump the shape later
 // without colliding with a stale entry left in a user's browser tab
@@ -55,8 +55,9 @@ function clearStash(): void {
 export async function startRedirect(
   _cfg: ResolvedConfig,
   core: WorkerCore,
+  authOpts?: AuthRequestOptions,
 ): Promise<never> {
-  const { authUrl, state, verifier } = await core.prepareAuth();
+  const { authUrl, state, verifier } = await core.prepareAuth(authOpts);
   const returnTo = (() => {
     try {
       const loc = window.location;
