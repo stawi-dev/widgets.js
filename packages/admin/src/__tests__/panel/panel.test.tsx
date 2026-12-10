@@ -231,6 +231,90 @@ describe("settings panel", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  describe("fresh sign-in prompt", () => {
+    const STALE = () => Math.floor(Date.now() / 1000) - 600;
+    const KEYS = {
+      schemaVersion: 1,
+      service: "service_checkout",
+      audiencePath: "/checkout",
+      wizards: [
+        {
+          id: "keys",
+          title: "Provider keys",
+          scope: "PARTITION",
+          steps: [
+            {
+              id: "keys",
+              title: "Keys",
+              save: { procedure: "/checkout.v1.CheckoutService/SaveKeys" },
+              fields: [{ path: "api_key", type: "SECRET" }],
+            },
+          ],
+        },
+      ],
+    };
+
+    it("Escape on a prompt with no Cancel leaves the panel open", async () => {
+      const onClose = vi.fn();
+      render(
+        <Panel
+          runtime={setupWorld({ manifests: [KEYS], authTime: STALE() })}
+          start="payments"
+          onClose={onClose}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Provider keys" }),
+      );
+      const prompt = await screen.findByRole("group", {
+        name: "Sign in again to continue",
+      });
+      fireEvent.keyDown(
+        within(prompt).getByRole("button", { name: "Sign in again" }),
+        { key: "Escape" },
+      );
+      expect(onClose).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("group", { name: "Sign in again to continue" }),
+      ).toBeTruthy();
+    });
+
+    it("Escape on a cancellable prompt cancels only the prompt", async () => {
+      const onClose = vi.fn();
+      render(
+        <Panel
+          runtime={setupWorld({
+            manifests: ALL,
+            roles: ["owner"],
+            authTime: STALE(),
+          })}
+          start="members"
+          onClose={onClose}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Change roles for Bob Member",
+        }),
+      );
+      const roles = screen.getByRole("dialog", {
+        name: "Roles for Bob Member",
+      });
+      fireEvent.click(within(roles).getByRole("checkbox", { name: /^Owner/ }));
+      const prompt = await within(roles).findByRole("group", {
+        name: "Sign in again to continue",
+      });
+      fireEvent.keyDown(prompt, { key: "Escape" });
+      expect(
+        await within(roles).findByRole("checkbox", { name: /^Owner/ }),
+      ).toBeTruthy();
+      expect(screen.getByRole("dialog", { name: "Roles for Bob Member" })).toBe(
+        roles,
+      );
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Escape in a wizard", () => {
     async function openPartitionWizard(onClose = vi.fn()) {
       render(
