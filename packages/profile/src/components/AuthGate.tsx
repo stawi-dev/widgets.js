@@ -8,6 +8,7 @@ import { PersonIcon } from "./Icons.js";
 
 interface AuthGateProps {
   adminPanelUrl?: string;
+  adminPanel?: () => void;
   onLogout?: () => void;
 }
 
@@ -54,7 +55,11 @@ const SIGNIN_ERROR_MESSAGES: Record<string, string> = {
     "Authentication service is unreachable — please try again in a moment.",
 };
 
-export function AuthGate({ adminPanelUrl, onLogout }: AuthGateProps) {
+export function AuthGate({
+  adminPanelUrl,
+  adminPanel,
+  onLogout,
+}: AuthGateProps) {
   const { authState, ensureAuthenticated } = useAuth();
   const t = useT();
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -92,7 +97,11 @@ export function AuthGate({ adminPanelUrl, onLogout }: AuthGateProps) {
   if (mode === "profile") {
     return (
       <ProfileProvider>
-        <ProfilePopover adminPanelUrl={adminPanelUrl} onLogout={onLogout} />
+        <ProfilePopover
+          adminPanelUrl={adminPanelUrl}
+          adminPanel={adminPanel}
+          onLogout={onLogout}
+        />
       </ProfileProvider>
     );
   }

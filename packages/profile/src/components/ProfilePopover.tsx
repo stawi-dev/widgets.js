@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProfile } from "../hooks/use-profile.js";
 import { useGravatarUrl } from "../hooks/use-gravatar.js";
 import { useResolvedAvatarUrl } from "../hooks/use-resolved-avatar-url.js";
@@ -8,11 +8,13 @@ import { ProfileCard } from "./ProfileCard.js";
 
 interface ProfilePopoverProps {
   adminPanelUrl?: string;
+  adminPanel?: () => void;
   onLogout?: () => void;
 }
 
 export function ProfilePopover({
   adminPanelUrl,
+  adminPanel,
   onLogout,
 }: ProfilePopoverProps) {
   const [open, setOpen] = useState(false);
@@ -38,6 +40,18 @@ export function ProfilePopover({
       }
     });
   }, []);
+
+  // Close the menu (focus back on the trigger), then let the host open its
+  // admin settings so they take focus from there.
+  const openAdminPanel = useMemo(
+    () =>
+      adminPanel &&
+      (() => {
+        close();
+        queueMicrotask(adminPanel);
+      }),
+    [adminPanel, close],
+  );
 
   // Close on outside click
   useEffect(() => {
@@ -96,7 +110,11 @@ export function ProfilePopover({
         role="dialog"
         aria-label={t("profile.dialog")}
       >
-        <ProfileCard adminPanelUrl={adminPanelUrl} onLogout={onLogout} />
+        <ProfileCard
+          adminPanelUrl={adminPanelUrl}
+          onOpenAdminPanel={openAdminPanel}
+          onLogout={onLogout}
+        />
       </div>
     </div>
   );
