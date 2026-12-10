@@ -126,7 +126,23 @@ A section with nothing in it says "Nothing to configure here yet."
 - `data-open-selector`: a click on any matching element opens the panel, at
   the section its `data-admin-section` names.
 - The URL hash `#stawi-admin` or `#stawi-admin/<section>` opens it, on load
-  and whenever the hash changes. Closing removes that hash from the URL.
+  and whenever the hash changes.
+- While the panel is open, the hash follows the section, so a reload, a
+  sign-in round trip or Back/Forward reopens it where it was. Closing removes
+  that hash, and moving to another hash closes the panel.
+- This only happens when the page's hash was empty (or already ours) when the
+  panel opened. A host that routes by hash (`#/dashboard`) keeps its hash
+  untouched; there the panel opens from `open()` and `data-open-selector`, and
+  deep links and sign-in restore do not apply.
+
+### Keyboard
+
+- Escape closes the panel, except when pressed in a text field, a select or
+  another editable control (it keeps its usual meaning there), inside a
+  `[data-no-escape]` region, or while a dialog inside the panel is open
+  (Escape closes that dialog).
+- With a wizard open, Escape and the Back button return to the section's
+  list, asking first if something typed would be lost.
 
 ### Programmatic
 

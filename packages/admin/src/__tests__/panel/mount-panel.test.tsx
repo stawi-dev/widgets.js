@@ -119,6 +119,40 @@ describe("mount in panel mode", () => {
     expect(location.hash).toBe("#pricing");
   });
 
+  it("writes its hash on a plain page and removes it on close", async () => {
+    history.replaceState(null, "", "/page?q=1");
+    const h = await mountPanel();
+    await act(async () => h.open("members"));
+    expect(location.hash).toBe("#stawi-admin/members");
+    act(() => h.close());
+    expect(location.hash).toBe("");
+    expect(location.pathname + location.search).toBe("/page?q=1");
+  });
+
+  it("leaves a hash-routed host's hash alone", async () => {
+    history.replaceState(null, "", "/app?q=1#/dashboard");
+    const h = await mountPanel();
+    await act(async () => h.open());
+    expect(location.hash).toBe("#/dashboard");
+    const payments = await waitFor(() =>
+      within(shadow()).getByRole("button", { name: "Payments" }),
+    );
+    await act(async () => fireEvent.click(payments));
+    await waitFor(() => expect(current()).toBe("Payments"));
+    expect(location.hash).toBe("#/dashboard");
+
+    // The host's own route change does not close a panel it opened.
+    await act(async () => {
+      location.hash = "#/orders";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(h.isOpen()).toBe(true);
+
+    act(() => h.close());
+    expect(location.hash).toBe("#/orders");
+    expect(location.pathname + location.search).toBe("/app?q=1");
+  });
+
   it("stops following the hash after unmount", async () => {
     const h = await mountPanel();
     act(() => h.unmount());

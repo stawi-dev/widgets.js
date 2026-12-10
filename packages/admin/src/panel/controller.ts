@@ -8,29 +8,41 @@ export interface PanelState {
 /** `#stawi-admin` or `#stawi-admin/<section>`. */
 const HASH = /^#stawi-admin(?:\/([\w-]*))?$/;
 
-/**
- * Keeps `#stawi-admin[/<section>]` in the URL while the panel is open, so a
- * reload, a sign-in round trip or Back/Forward brings it back where it was.
- * `replaceState` fires no `hashchange` and adds no history entry.
- */
-function syncHash(section: AdminSection | null): void {
-  if (typeof location === "undefined") return;
-  const want = section ? `#stawi-admin/${section}` : "#stawi-admin";
-  if (location.hash === want) return;
+const hasLocation = () => typeof location !== "undefined";
+
+function replaceHash(hash: string): void {
   history.replaceState(
     history.state,
     "",
-    location.pathname + location.search + want,
+    location.pathname + location.search + hash,
   );
 }
 
-/** Open/close state for the floating panel, shared by mount() and React. */
+/**
+ * Open/close state for the floating panel, shared by mount() and React.
+ *
+ * While open, the URL hash follows the section (`#stawi-admin[/<section>]`)
+ * so a reload, a sign-in round trip or Back/Forward brings the panel back.
+ * That only happens when the hash was empty or already ours at open: a
+ * host that routes by hash (`#/dashboard`) keeps its hash untouched, and
+ * deep links and sign-in restore simply do not apply there.
+ * `replaceState` fires no `hashchange` and adds no history entry.
+ */
 export function createPanelController() {
   let state: PanelState = { open: false, section: null };
+  // True while the URL hash is ours to write and to remove.
+  let ownsHash = false;
   const subs = new Set<() => void>();
   const set = (next: PanelState) => {
+    if (next.open && !state.open && hasLocation())
+      ownsHash = location.hash === "" || HASH.test(location.hash);
     state = next;
-    if (next.open) syncHash(next.section);
+    if (next.open && ownsHash) {
+      const want = next.section
+        ? `#stawi-admin/${next.section}`
+        : "#stawi-admin";
+      if (location.hash !== want) replaceHash(want);
+    }
     subs.forEach((fn) => fn());
   };
   return {
@@ -50,20 +62,18 @@ export function createPanelController() {
     },
     close() {
       if (!state.open) return;
+      const strip = ownsHash && hasLocation() && HASH.test(location.hash);
+      ownsHash = false;
       set({ open: false, section: null });
-      // Drop our own hash so the same link opens the panel again.
-      if (typeof location !== "undefined" && HASH.test(location.hash)) {
-        history.replaceState(
-          history.state,
-          "",
-          location.pathname + location.search,
-        );
-      }
+      // Drop our hash so the same link opens the panel again.
+      if (strip) replaceHash("");
     },
     setSection(section: AdminSection | null) {
       if (state.open) set({ ...state, section });
     },
     isOpen: () => state.open,
+    /** True while the open panel is the one writing the URL hash. */
+    ownsHash: () => state.open && ownsHash,
   };
 }
 
@@ -79,12 +89,13 @@ export function wirePanelOpeners(
   host: Element,
   openSelector?: string,
 ): () => void {
-  // Our hash opens the panel; any other hash (Back past it, a host link)
-  // closes it.
+  // Our hash opens the panel. Moving off it (Back past it, a host link)
+  // closes a panel that was following the hash; a hash-routed host's own
+  // route changes leave a panel it opened alone.
   const fromHash = () => {
     const m = HASH.exec(location.hash);
     if (m) panel.open(m[1]);
-    else panel.close();
+    else if (panel.ownsHash()) panel.close();
   };
   fromHash();
   window.addEventListener("hashchange", fromHash);

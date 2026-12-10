@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import type { AuthRuntime } from "@stawi/auth-runtime";
 import { mount } from "../../index.js";
@@ -31,11 +31,17 @@ const shadow = () =>
   document.querySelector("[data-antinvestor-profile]")!
     .shadowRoot as unknown as HTMLElement;
 
+let handle: ReturnType<typeof mount> | undefined;
+
+afterEach(() => {
+  act(() => handle?.unmount());
+  handle = undefined;
+});
+
 describe("mount({ adminPanel })", () => {
   it("wires the callback to the menu's Admin settings item", async () => {
     document.body.innerHTML = "";
     const adminPanel = vi.fn();
-    let handle!: ReturnType<typeof mount>;
     await act(async () => {
       handle = mount({
         installationId: "inst",
@@ -55,6 +61,5 @@ describe("mount({ adminPanel })", () => {
     });
     await act(async () => fireEvent.click(item));
     await waitFor(() => expect(adminPanel).toHaveBeenCalledTimes(1));
-    act(() => handle.unmount());
   });
 });

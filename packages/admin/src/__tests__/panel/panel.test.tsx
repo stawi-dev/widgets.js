@@ -298,6 +298,48 @@ describe("settings panel", () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
+    it("keeps the dirty mark when the current step is clicked again", async () => {
+      const { heading, name } = await openPartitionWizard();
+      fireEvent.change(name, { target: { value: "Acme Fresh" } });
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(name.value).toBe("Acme Fresh");
+      fireEvent.keyDown(heading, { key: "Escape" });
+      expect(
+        screen.getByRole("dialog", { name: "Discard your changes?" }),
+      ).toBeTruthy();
+    });
+
+    it("forgets the dirty mark when moving to another step", async () => {
+      const { name } = await openPartitionWizard();
+      fireEvent.change(name, { target: { value: "Acme Fresh" } });
+      fireEvent.click(screen.getByRole("button", { name: /Branding/ }));
+      const heading = screen.getByRole("heading", {
+        name: "Partition",
+        level: 3,
+      });
+      fireEvent.keyDown(heading, { key: "Escape" });
+      expect(
+        screen.queryByRole("dialog", { name: "Discard your changes?" }),
+      ).toBeNull();
+      expect(
+        await screen.findByRole("button", { name: "Partition" }),
+      ).toBeTruthy();
+    });
+
+    it("asks on the Back button too", async () => {
+      await openPartitionWizard();
+      fireEvent.click(screen.getByRole("button", { name: "All setup" }));
+      // Nothing typed: straight back.
+      fireEvent.click(await screen.findByRole("button", { name: "Partition" }));
+      const again = (await screen.findByLabelText("Name")) as HTMLInputElement;
+      await waitFor(() => expect(again.value).toBe("Acme Farms"));
+      fireEvent.change(again, { target: { value: "Acme Fresh" } });
+      fireEvent.click(screen.getByRole("button", { name: "All setup" }));
+      expect(
+        screen.getByRole("dialog", { name: "Discard your changes?" }),
+      ).toBeTruthy();
+    });
+
     it("leaves a [data-no-escape] region alone", async () => {
       const onClose = vi.fn();
       render(

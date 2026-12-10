@@ -158,9 +158,14 @@ export function SetupList({
     setConfirmBack(false);
     setOpen(null);
   }, []);
-  usePanelEscape(!!current, () => {
-    if (dirty.current) setConfirmBack(true);
+  // Escape and the Back button both ask first in the panel; inline, Back
+  // leaves as it always did.
+  const requestBack = () => {
+    if (inPanel && dirty.current) setConfirmBack(true);
     else back();
+  };
+  usePanelEscape(!!current, () => {
+    requestBack();
     return true;
   });
 
@@ -183,7 +188,9 @@ export function SetupList({
         onInput={() => (dirty.current = true)}
         onChange={() => (dirty.current = true)}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest?.(".adm-stepper__btn"))
+          // Moving to another step reloads the form; the current one doesn't.
+          const step = (e.target as Element).closest?.(".adm-stepper__btn");
+          if (step && step.getAttribute("aria-current") !== "step")
             dirty.current = false;
         }}
       >
@@ -192,7 +199,7 @@ export function SetupList({
           wizard={current.w}
           partitionId={partitionId}
           probe={probes[keyOf(current.m, current.w)]}
-          onBack={back}
+          onBack={requestBack}
           onSaved={() => {
             dirty.current = false;
             void check(current.m, current.w);
