@@ -158,16 +158,20 @@ jobs:
           done
           echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
 
+      # The packed tarballs are attached to the release too, so a host can pin
+      # a package by URL (e.g. a package that is not on npm yet). --clobber
+      # makes re-running a tag safe.
       - name: Create GitHub Release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "$TAG" &>/dev/null; then
-            echo "Release $TAG already exists, skipping."
+            echo "Release $TAG already exists."
           else
             gh release create "$TAG" --generate-notes
           fi
+          gh release upload "$TAG" "$RUNNER_TEMP"/tarballs/*.tgz --clobber
 
       - name: Fail if any package did not publish
         if: always() && steps.publish.outputs.failed != ''
