@@ -1,0 +1,76 @@
+import { useEffect, useMemo, useState } from "react";
+import type { AuthState } from "@stawi/auth-runtime";
+import { AdminContext, type AdminContextValue } from "../context.js";
+import { translator } from "../i18n/index.js";
+import { createTenancyClient } from "../services/tenancy-client.js";
+import { createProfileResolver } from "../services/profile-resolver.js";
+import type { AdminRootProps } from "../types.js";
+import { SignIn } from "./SignIn.js";
+import { Console } from "./Console.js";
+
+function join(base: string, segment: string): string {
+  return `${base.replace(/\/+$/, "")}/${segment}`;
+}
+
+function defaultSignInUrl(): string {
+  return typeof window !== "undefined" ? window.location.origin : "";
+}
+
+/**
+ * The admin console. Waits for auth to settle, asks a signed-out user to
+ * sign in, then renders the shell for the caller's partition.
+ */
+export function AdminRoot(props: AdminRootProps) {
+  const { runtime, apiBaseUrl, locale = "en" } = props;
+  const [authState, setAuthState] = useState<AuthState>(() =>
+    runtime.getState(),
+  );
+
+  useEffect(() => runtime.onAuthStateChange(setAuthState), [runtime]);
+
+  const ctx = useMemo<AdminContextValue>(
+    () => ({
+      runtime,
+      tenancy: createTenancyClient({
+        runtime,
+        apiBaseUrl: props.tenancyApiBaseUrl ?? join(apiBaseUrl, "tenancy"),
+      }),
+      profiles: createProfileResolver({
+        runtime,
+        profileApiBaseUrl:
+          props.profileApiBaseUrl ?? join(apiBaseUrl, "profile"),
+      }),
+      t: translator(locale),
+      locale,
+      signInUrl: props.signInUrl || defaultSignInUrl(),
+    }),
+    [
+      runtime,
+      apiBaseUrl,
+      props.tenancyApiBaseUrl,
+      props.profileApiBaseUrl,
+      locale,
+      props.signInUrl,
+    ],
+  );
+
+  let body = null;
+  if (authState === "authenticated" || authState === "refreshing") {
+    body = (
+      <Console
+        requestedPartitionId={props.partitionId}
+        initialView={props.initialView ?? "users"}
+      />
+    );
+  } else if (authState === "unauthenticated" || authState === "error") {
+    body = <SignIn />;
+  }
+
+  return (
+    <AdminContext.Provider value={ctx}>
+      <div className="adm-root" lang={locale}>
+        {body}
+      </div>
+    </AdminContext.Provider>
+  );
+}
