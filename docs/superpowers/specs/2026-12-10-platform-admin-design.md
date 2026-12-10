@@ -230,6 +230,20 @@ message Field {
   string help = 6;
 }
 
+enum Scope { SCOPE_UNSPECIFIED = 0; PLATFORM = 1; PARTITION = 2; }
+
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0; TEXT = 1; EMAIL = 2; URL = 3; COLOUR = 4; LOCALE = 5;
+  CURRENCY = 6; ENUM = 7; BOOL = 8; NUMBER = 9; SECRET = 10; ORDERED_LIST = 11;
+  CONTACT = 12; TEMPLATE_BODY = 13;
+}
+
+message ProbeResult {
+  enum State { STATE_UNSPECIFIED = 0; COMPLETE = 1; INCOMPLETE = 2; ERROR = 3; }
+  State state = 1;
+  string message = 2;
+}
+
 message Rpc {
   string procedure = 1;        // e.g. "/checkout.v1.CheckoutService/UpdatePartitionMethods"
   string label = 2;
@@ -293,14 +307,17 @@ Name`), so the existing Fincra, pawaPay and WhatsApp resolver lookups keep
 
 ### 4.3 Access
 
-| Permission             | Who                                                                                               | Grants                                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `secret_write`         | Owner, admin                                                                                      | `SetSecret`, `PromoteSecret`, `DeleteSecret`                                                         |
-| `secret_metadata_view` | Owner, admin                                                                                      | `GetSecretMetadata`: fingerprint, who set it, when, verified                                         |
-| `secret_read`          | No human role. Granted to the consuming integration's service account (pawaPay, Fincra, WhatsApp) | `ResolveSecret`, which returns the active value and the previous one (for webhook signature overlap) |
+| Permission             | Who                                                                                               | Grants                                                                                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `secret_write`         | Owner, admin                                                                                      | `SetSecret`, `PromoteSecret`, `DeleteSecret`                                                                                                                                                                |
+| `secret_metadata_view` | Owner, admin                                                                                      | `GetSecretMetadata`: fingerprint, who set it, when, verified                                                                                                                                                |
+| `secret_read`          | No human role. Granted to the consuming integration's service account (pawaPay, Fincra, WhatsApp) | `ResolveSecret`, which returns the active value and the previous one (for webhook signature overlap). With `state=pending` it returns the pending value, used only by that integration's `VerifyConnection` |
 
 - **No plaintext credentials.** Existing plaintext credential rows are encrypted
   and deleted by a one-off setup step.
+- **`VerifyConnection`** is guarded by `secret_write`: whoever may set a
+  credential may test it. The integration then resolves the pending value with
+  its own service account.
 - **Never shown back.** A secret field shows "Set · `3fa9c2e1` · by Jane, 3 Dec ·
   verified", with Replace and Remove buttons.
   - The typed value leaves the browser only in the `SetSecret` request.
@@ -391,7 +408,12 @@ deleted.
 - **Platform operators only:**
   - create tenants and top-level partitions;
   - edit service-account grants;
-  - enable the platform payment account for a partition.
+  - enable the platform payment account for a partition:
+    `CheckoutService.SetPlatformAccountAllowed(partition, allowed)`, guarded by
+    `checkout_platform_account_manage`. The permission is bound to owner and
+    admin, but checkout checks it against the root partition, not the target
+    one, so only platform operators pass. It writes the partition property
+    `checkout_platform_account_allowed`.
 - **Owner and admin, on their own partition:** everything else, which is
   branding, admins, the OIDC client, login methods, channels, templates,
   secrets, and payment methods.
@@ -402,8 +424,14 @@ deleted.
 - **Permissions.** New permissions are declared in proto and bound to the
   standard roles, so no grants are needed. These are
   `login_methods_manage`, `route_manage`, `secret_write`,
-  `secret_metadata_view`, `checkout_methods_manage`, `checkout_live_manage` and
-  `moderation_manage`.
+  `secret_metadata_view`, `checkout_methods_manage`, `checkout_live_manage`,
+  `checkout_platform_account_manage` and `moderation_manage`.
+  - The other new RPCs reuse existing or listed permissions: `InviteByContact`
+    uses `access_manage` plus `permission_grant`; `SendTest`, `PreviewTemplate`
+    and `SyncWhatsAppTemplateStatus` use `template_manage`; `CreateTestSession`
+    uses `checkout_methods_manage`; `VerifyConnection` uses `secret_write`; the
+    opportunities alert-contact RPCs use `moderation_manage`; the
+    service-accounts form uses the existing `AuthContractService` permissions.
 - **Every RPC is checked.** The widget only hides what `ListAdminManifests`
   leaves out; the services' own interceptors still check Keto on every call.
 - **Re-authentication.** Actions marked `reauth` require a login from the last 5
@@ -584,9 +612,11 @@ leads.
 
 ### Step 1: make settings safe
 
-Approved; another agent is building it now.
+Approved. Delivered in service-profile #727 and #728.
 
-- Restrict credential writes and reads to owner/admin.
+- Add a `secret` flag to settings: secret values are write-only, readable only
+  through `ResolveSecret` (`setting_secret_read`, held by no human role), and
+  writing one needs `setting_secret_manage` (owner and admin).
 - Fix the `Get` bug.
 - Write `SettingAudit` entries.
 - Add a unique index on settings refs.
@@ -645,8 +675,10 @@ its own.
 
 1. **Stale caches.** Checkout caches `GetPartition`, and the notification
    resolver caches credentials. A wizard check reads through the consuming
-   service, so a value shows "active" only once that service sees it. Change
-   events clear both caches.
+   service, so a value shows "active" only once that service sees it. A
+   `setting.secret.changed` event clears the notification resolver's cache, and
+   a new `tenancy.partition.updated` event (emitted by `UpdatePartition`)
+   clears checkout's `GetPartition` cache. Both events are part of Step 2.
 2. **Template re-sync overwriting admin edits.** The `managed_by` guard and its
    test ship before templates become editable.
 3. **Meta reachability.** It depends on the WARP egress. When Meta can't be
