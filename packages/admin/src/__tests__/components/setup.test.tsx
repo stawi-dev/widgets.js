@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   render,
   screen,
@@ -333,8 +333,9 @@ const DEMO = {
 };
 
 describe("field types, secrets and actions", () => {
-  function demoWorld() {
+  function demoWorld(extra: { authTime?: number } = {}) {
     return setupWorld({
+      ...extra,
       manifests: [DEMO],
       routes: {
         GetSettings: () => ({
@@ -442,22 +443,210 @@ describe("field types, secrets and actions", () => {
     });
   });
 
-  it("asks before a re-authenticated action", async () => {
+  it("runs a reauth action at once when the login is recent", async () => {
     const runtime = demoWorld();
     await openWizard(runtime, "Every field");
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    const dialog = screen.getByRole("dialog", { name: "Confirm: Go live" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(calls(runtime, "GoLive")).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Continue",
-      }),
-    );
     expect(await screen.findByText("Live")).toBeTruthy();
     expect(calls(runtime, "GoLive")).toHaveLength(1);
+    expect(runtime.reauthenticate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+  });
+
+  it("asks for a fresh sign-in before showing a sensitive step", async () => {
+    const runtime = demoWorld({
+      authTime: Math.floor(Date.now() / 1000) - 600,
+    });
+    await openWizard(runtime, "Every field");
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to continue",
+    });
+    expect(prompt.textContent).toMatch(/last 5 minutes/);
+    // Nothing to cancel here, so Escape must not close a surrounding panel.
+    expect(prompt.hasAttribute("data-no-escape")).toBe(true);
+    expect(within(prompt).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
+    expect(calls(runtime, "GetSettings")).toHaveLength(0);
+    const signIn = within(prompt).getByRole("button", {
+      name: "Sign in again",
+    });
+    expect(signIn.ownerDocument.activeElement).toBe(signIn);
+
+    fireEvent.click(signIn);
+    expect(
+      ((await screen.findByLabelText("Title")) as HTMLInputElement).value,
+    ).toBe("Hello");
+    expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    expect(await screen.findByText("Live")).toBeTruthy();
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before showing a sensitive step when the login age is unknown", async () => {
+    const runtime = demoWorld({ authTime: undefined });
+    await openWizard(runtime, "Every field");
+    expect(
+      await screen.findByRole("group", { name: "Sign in again to continue" }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("keeps the prompt and explains when the sign-in fails", async () => {
+    const runtime = demoWorld({ authTime: undefined });
+    vi.mocked(runtime.reauthenticate).mockRejectedValueOnce(
+      Object.assign(new Error("sessionStorage unavailable"), {
+        code: "OAUTH_REDIRECT_STORAGE_MISSING",
+      }),
+    );
+    await openWizard(runtime, "Every field");
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to continue",
+    });
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    expect((await within(prompt).findByRole("alert")).textContent).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("does not ask for a step with nothing sensitive", async () => {
+    const runtime = setupWorld({
+      authTime: Math.floor(Date.now() / 1000) - 600,
+    });
+    await openWizard(runtime);
+    expect(await screen.findByLabelText("Name")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+  });
+
+  it("still asks at submit when the login went stale while the form was open", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to go live",
+    });
+    fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull(),
+    );
+    expect(calls(runtime, "GoLive")).toHaveLength(0);
+    expect(screen.getByLabelText("Title")).toBeTruthy();
+  });
+
+  it("treats a save carrying a typed secret as sensitive", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(runtime.reauthenticate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Api key"), {
+      target: { value: "sk_live_123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to save settings",
+    });
+    expect(calls(runtime, "SaveSettings")).toHaveLength(1);
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await waitFor(() => expect(calls(runtime, "SaveSettings")).toHaveLength(2));
+    expect(calls(runtime, "SaveSettings")[1]!.body.credentials).toEqual({
+      api_key: "sk_live_123",
+    });
+  });
+
+  it("a second sensitive call settles the first prompt instead of stranding it", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    await screen.findByRole("group", { name: "Sign in again to go live" });
+    fireEvent.change(screen.getByLabelText("Api key"), {
+      target: { value: "sk_live_123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to save settings",
+    });
+    expect(
+      screen.queryByRole("group", { name: "Sign in again to go live" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Go live" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await screen.findByText("Saved.");
+    expect(calls(runtime, "GoLive")).toHaveLength(0);
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs in again and retries once when the server wants a fresh login", async () => {
+    const runtime = demoWorld();
+    let refusals = 1;
+    runtime.routes.SaveSettings = (b) => {
+      if (refusals-- > 0) {
+        throw new RpcFailure(
+          "unauthenticated",
+          "fresh login required (max_age=300)",
+          401,
+        );
+      }
+      return { data: { ...b } };
+    };
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const prompt = await screen.findByRole("group", {
+      name: /Sign in again/,
+    });
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await screen.findByText("Saved.");
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(calls(runtime, "SaveSettings")).toHaveLength(2);
+  });
+
+  it("explains when the server still wants a fresh login after the retry", async () => {
+    const runtime = demoWorld();
+    runtime.routes.SaveSettings = () => {
+      throw new RpcFailure(
+        "unauthenticated",
+        "fresh login required (max_age=300)",
+        401,
+      );
+    };
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(
+      within(
+        await screen.findByRole("group", { name: /Sign in again/ }),
+      ).getByRole("button", { name: "Sign in again" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /recent sign-in/,
+    );
+    expect(calls(runtime, "SaveSettings")).toHaveLength(2);
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
   });
 
   it("reloads after a save that echoes no data, keeping id and version", async () => {

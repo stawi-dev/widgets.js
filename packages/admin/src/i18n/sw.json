@@ -139,7 +139,12 @@
   "list.moveDown": "Sogeza {{item}} chini",
   "list.remove": "Ondoa {{item}}",
   "list.empty": "Bado hakuna.",
-  "reauth.title": "Thibitisha: {{action}}",
-  "reauth.body": "Hiki ni kitendo nyeti. Hakikisha unakusudia kukifanya kabla ya kuendelea.",
-  "reauth.continue": "Endelea"
+  "reauth.title": "Ingia tena ili {{action}}",
+  "reauth.body": "Hiki kinahitaji kuingia ndani ya dakika 5 zilizopita. Utarudi kwenye ukurasa huu baadaye.",
+  "reauth.signIn": "Ingia tena",
+  "reauth.roles": "kubadilisha ufikiaji wa mmiliki",
+  "reauth.invite": "kualika mmiliki",
+  "reauth.remove": "kuondoa mmiliki",
+  "errors.freshLogin": "Hiki kinahitaji kuingia hivi karibuni. Ingia tena, kisha ujaribu tena.",
+  "reauth.continueTitle": "Ingia tena ili kuendelea"
 }

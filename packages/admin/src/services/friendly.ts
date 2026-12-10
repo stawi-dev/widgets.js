@@ -1,5 +1,6 @@
 import type { Translator } from "../i18n/index.js";
 import { toAdminError } from "./errors.js";
+import { isFreshLoginRequired } from "./fresh-login.js";
 
 const NETWORK = new Set([
   "NETWORK_ERROR",
@@ -40,6 +41,7 @@ export function friendlyError(err: unknown, t: Translator): string {
     case "API_NOT_FOUND":
       return t("errors.notFound");
   }
+  if (isFreshLoginRequired(e)) return t("errors.freshLogin");
   if (SIGN_IN.has(e.code)) return t("errors.signIn");
   if (NETWORK.has(e.code)) return t("errors.network");
   return t("errors.generic");

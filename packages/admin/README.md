@@ -230,14 +230,30 @@ no domain knowledge; it follows these rules:
   for an updated admin instead.
 - **Platform wizards.** `PLATFORM` wizards are shown only to platform
   operators.
-- **Re-authentication: confirmation only; server-side re-auth not yet
-  enforced.** For an action or save marked `reauth`, the widget currently
-  shows only a confirmation dialog. Nothing yet requires a fresh
-  login: no service checks how recently the caller signed in, and the widget
-  does not ask the auth runtime for a new sign-in. Fresh-login enforcement is
-  planned but not yet in place. It needs a server-side `auth_time` /
-  `max_age` check in the services, plus a `max_age=300` re-login from the
-  widget.
+- **Re-authentication (fresh login).** Sensitive calls need a sign-in from
+  the last 5 minutes, which the services check against the token's
+  `auth_time`. The login's age comes from `runtime.getLoginAge()`, measured
+  on the server's clock, so a wrong device clock neither loops the prompt
+  nor lets an old login through.
+  - **Before the form.** The auth runtime signs in by full-page redirect,
+    which loses whatever is on screen, so the widget asks first: a step with
+    a `SECRET` field or a save or action marked `reauth` shows "Sign in again
+    to continue" in place of its form (and does not load) until the login is
+    fresh. In Users & roles the same prompt replaces the form as soon as an
+    Owner change is ticked (granting or removing Owner, inviting an owner;
+    Cancel puts the box back), and when removing an owner.
+  - **At submit (safety net).** A `reauth` action or save, a save carrying a
+    typed secret, and an Owner change are checked again when sent, in case
+    the login aged while the form was open. One prompt is open at a time; a
+    newer one declines the older.
+  - **Server refusal.** Any write the server rejects with `unauthenticated`
+    and a message starting "fresh login required" shows the prompt, signs in
+    again and retries the call once. A second rejection is shown as an error.
+  - After the redirect the browser returns to the host page signed in; the
+    console starts from its first view and the user reopens the step. A
+    runtime whose `reauthenticate()` resolves in place continues directly.
+  - The host's auth runtime must be `@stawi/auth-runtime` with
+    `reauthenticate()` and `getLoginAge()`.
 
 ### For manifest authors
 
