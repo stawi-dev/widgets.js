@@ -99,12 +99,44 @@ describe("settings panel", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(document.querySelector(".adm-backdrop--panel")!);
+    const backdrop = document.querySelector(".adm-backdrop--panel")!;
+    // A drag from inside the panel that ends on the backdrop keeps it open.
+    fireEvent.mouseDown(dialog);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(
       within(dialog).getAllByRole("button", { name: "Close" })[0]!,
     );
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("still closes on Escape and keeps Tab inside once focus falls to the page", async () => {
+    const onClose = vi.fn();
+    render(
+      <Panel runtime={setupWorld({ manifests: ALL })} onClose={onClose} />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Admin settings" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(dialog.contains(document.activeElement)).toBe(false);
+    const tab = fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(tab).toBe(false); // default prevented
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Admin settings" }),
+    );
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show a step count for a wizard with no steps", async () => {
+    render(<Panel runtime={setupWorld({ manifests: ALL })} start="payments" />);
+    const card = (
+      await screen.findByRole("button", { name: "Payment methods" })
+    ).closest("li")!;
+    expect(card.textContent).not.toMatch(/\bsteps?\b/);
   });
 
   it("maps wizards to sections: service fallback, own section, unknown to Other", async () => {
@@ -250,8 +282,13 @@ describe("settings panel", () => {
         within(await nav()).getByRole("button", { name: "Payments" }),
       );
       expect(split()!.dataset.drill).toBe("section");
+      // The clicked nav button is hidden now; focus moves to the section.
+      expect(document.activeElement).toBe(
+        document.querySelector(".adm-panel__main"),
+      );
       fireEvent.click(screen.getByRole("button", { name: "All settings" }));
       expect(split()!.dataset.drill).toBe("list");
+      expect(document.activeElement?.textContent).toBe("Payments");
     });
 
     it("goes straight to a section opened by id", async () => {

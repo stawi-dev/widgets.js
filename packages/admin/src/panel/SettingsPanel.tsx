@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useAdmin } from "../context.js";
 import type { Caller } from "../caller.js";
 import { roleCatalog } from "../roles.js";
@@ -132,16 +132,41 @@ function Sections({
   const inSection = (s: AdminSection) => (m: AdminManifest, w: AdminWizard) =>
     sectionOf(m, w) === s;
   const label = (s: AdminSection) => t(`panel.section.${s}`);
+  const main = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  const last = useRef<AdminSection | null>(open);
+
+  // A drill-in hides the button that had focus, and going back hides the
+  // back button: move focus to the pane that is now showing.
+  useEffect(() => {
+    const from = last.current;
+    last.current = open;
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const pane = open ? main.current : nav.current;
+    const root = pane?.getRootNode() as Document | ShadowRoot | undefined;
+    const active = root?.activeElement as HTMLElement | null | undefined;
+    if (!pane || (active && active.offsetParent !== null)) return;
+    if (open) pane.focus();
+    else
+      pane
+        .querySelector<HTMLElement>(`[data-section="${from ?? active}"]`)
+        ?.focus();
+  }, [open]);
 
   return (
     <div className="adm-panel__split" data-drill={open ? "section" : "list"}>
-      <nav className="adm-panel__nav" aria-label={t("panel.nav")}>
+      <nav ref={nav} className="adm-panel__nav" aria-label={t("panel.nav")}>
         <ul>
           {visible.map((s) => (
             <li key={s}>
               <button
                 type="button"
                 className="adm-panel__link"
+                data-section={s}
                 aria-current={s === active ? "page" : undefined}
                 onClick={() => onSectionChange(s)}
               >
@@ -167,7 +192,7 @@ function Sections({
           ))}
         </ul>
       </nav>
-      <div className="adm-panel__main">
+      <div ref={main} className="adm-panel__main" tabIndex={-1}>
         <button
           type="button"
           className="adm-back adm-panel__back"

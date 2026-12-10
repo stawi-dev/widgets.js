@@ -122,6 +122,23 @@ describe("mount in panel mode", () => {
     await waitFor(() => expect(current()).toBe("Members & permissions"));
   });
 
+  it("ignores clicks inside the panel even when the selector matches its host's ancestor", async () => {
+    const wrap = document.createElement("div");
+    wrap.className = "wrap";
+    wrap.setAttribute("data-admin-section", "payments");
+    document.body.appendChild(wrap);
+    const h = await mountPanel({ target: wrap, openSelector: ".wrap" });
+    await act(async () => h.open("members"));
+    await waitFor(() => expect(current()).toBe("Members & permissions"));
+    const inside = within(shadow()).getByRole("button", { name: "General" });
+    let notPrevented = true;
+    await act(async () => {
+      notPrevented = fireEvent.click(inside);
+    });
+    expect(notPrevented).toBe(true);
+    expect(current()).toBe("General");
+  });
+
   it("survives an invalid openSelector", async () => {
     const h = await mountPanel({ openSelector: "[[nope" });
     fireEvent.click(document.body);

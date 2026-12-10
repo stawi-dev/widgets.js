@@ -262,7 +262,7 @@ export function SetupList({
                       <span className="adm-checklist__meta">
                         {n === 1
                           ? t("setup.stepCount.one")
-                          : t("setup.stepCount", { n })}
+                          : n > 1 && t("setup.stepCount", { n })}
                         {w.scope === "PLATFORM" && (
                           <span className="adm-tag">{t("setup.platform")}</span>
                         )}

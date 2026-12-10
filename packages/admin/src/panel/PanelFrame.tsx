@@ -16,7 +16,33 @@ export function PanelFrame({ onClose, children }: PanelFrameProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const { t } = useAdmin();
+  const close = useRef(onClose);
+  close.current = onClose;
+  const downOnBackdrop = useRef(false);
   useFocusTrap(ref, true);
+
+  // Keys are heard on the document, not the dialog: hiding or removing the
+  // focused element (a phone drill-in, opening a wizard) drops focus to the
+  // page, and Escape and Tab must still work then. A dialog inside the
+  // panel stops its own Escape before it gets here.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
+      if (!box || e.defaultPrevented) return;
+      if (e.key === "Escape") {
+        close.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const root = box.getRootNode() as Document | ShadowRoot;
+      const active = root.activeElement;
+      if (active && box.contains(active)) return;
+      e.preventDefault();
+      box.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   // The host page must not scroll behind the dialog.
   useEffect(() => {
@@ -29,20 +55,24 @@ export function PanelFrame({ onClose, children }: PanelFrameProps) {
   }, []);
 
   return (
-    <div className="adm-backdrop adm-backdrop--panel" onClick={onClose}>
+    <div
+      className="adm-backdrop adm-backdrop--panel"
+      // Only a press that starts and ends on the backdrop closes: a text
+      // selection dragged out of the panel must not lose unsaved input.
+      onMouseDown={(e) => {
+        downOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
+        downOnBackdrop.current = false;
+      }}
+    >
       <div
         ref={ref}
         className="adm-panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
       >
         <header className="adm-panel__head">
           <h2

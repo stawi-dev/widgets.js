@@ -115,7 +115,7 @@ export function mount(options: MountOptions): MountHandle {
     </ShadowStyleProvider>,
   );
   const unwire = isPanel
-    ? wirePanelOpeners(panel, options.openSelector)
+    ? wirePanelOpeners(panel, host, options.openSelector)
     : () => undefined;
 
   return {

@@ -45,6 +45,7 @@ export const panelStyles = `
   display: flex; flex-direction: column; gap: 28px;
   padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
 }
+.adm-panel__main:focus { outline: none; }
 .adm-panel__main > .adm-panel__back { margin-bottom: -16px; }
 .adm-panel__split[data-drill="list"] .adm-panel__main,
 .adm-panel__split[data-drill="section"] .adm-panel__nav,

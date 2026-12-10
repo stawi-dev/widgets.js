@@ -59,6 +59,7 @@ export type PanelController = ReturnType<typeof createPanelController>;
  */
 export function wirePanelOpeners(
   panel: PanelController,
+  host: Element,
   openSelector?: string,
 ): () => void {
   const fromHash = () => {
@@ -78,10 +79,14 @@ export function wirePanelOpeners(
     }
   }
   const onClick = (e: MouseEvent) => {
-    const el =
-      selector && e.target instanceof Element
-        ? e.target.closest(selector)
-        : null;
+    if (!selector) return;
+    // Clicks inside the widget are retargeted to its host, which a broad
+    // selector may match; they are never opener clicks.
+    const path = e.composedPath();
+    if (path.includes(host)) return;
+    const el = path.find(
+      (n): n is Element => n instanceof Element && n.matches(selector),
+    );
     if (!el) return;
     e.preventDefault();
     panel.open(el.getAttribute("data-admin-section") ?? undefined);
