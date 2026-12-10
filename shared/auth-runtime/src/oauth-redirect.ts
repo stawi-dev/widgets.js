@@ -18,6 +18,44 @@ interface Stash {
   stepUp?: StepUpCheck;
 }
 
+/** Starts like a host: `//x` and `/\x` are protocol-relative to browsers. */
+function looksLikeHost(path: string): boolean {
+  return path.startsWith("//") || path.startsWith("/\\");
+}
+
+/**
+ * `value` as a path on `origin` (pathname + search + hash), or "/" when it
+ * is not a rooted same-origin path. Guards the post-sign-in navigation
+ * against open redirects: protocol-relative (`//evil.com`, `/\evil.com`),
+ * absolute, `javascript:` and percent-encoded slash variants all give "/".
+ */
+export function safeReturnTo(value: unknown, origin: string): string {
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return "/";
+  }
+  if (looksLikeHost(value) || looksLikeHost(decoded)) return "/";
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin) return "/";
+    const path = url.pathname + url.search + url.hash;
+    return path.startsWith("/") && !looksLikeHost(path) ? path : "/";
+  } catch {
+    return "/";
+  }
+}
+
+function currentOrigin(): string {
+  try {
+    return window.location.origin;
+  } catch {
+    return "";
+  }
+}
+
 function readStepUp(v: unknown): StepUpCheck | undefined {
   if (!v || typeof v !== "object") return undefined;
   const { sub, requestedAt } = v as { sub?: unknown; requestedAt?: unknown };
@@ -37,10 +75,7 @@ function readStash(): Stash | null {
       typeof parsed.verifier !== "string"
     )
       return null;
-    const returnTo =
-      typeof parsed.returnTo === "string" && parsed.returnTo.startsWith("/")
-        ? parsed.returnTo
-        : "/";
+    const returnTo = safeReturnTo(parsed.returnTo, currentOrigin());
     const stepUp = readStepUp(parsed.stepUp);
     return {
       state: parsed.state,
@@ -80,12 +115,12 @@ export async function startRedirect(
   const { authUrl, state, verifier } = await core.prepareAuth(authOpts);
   const returnTo = (() => {
     try {
-      const loc = window.location;
       // The hash too: widgets such as the admin panel read it at mount, and
       // the callback page returns here with a real navigation.
+      const loc = window.location;
       const path =
         (loc.pathname || "/") + (loc.search || "") + (loc.hash || "");
-      return path.startsWith("/") ? path : "/";
+      return safeReturnTo(path, loc.origin);
     } catch {
       return "/";
     }

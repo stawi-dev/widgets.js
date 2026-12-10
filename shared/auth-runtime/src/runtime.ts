@@ -57,10 +57,11 @@ export interface AuthRuntime {
    * matching verifier from sessionStorage; exchanges the code for
    * tokens via the worker. Returns the `returnTo` URL stashed by the
    * earlier `startRedirect` so the caller can route the user back to
-   * where they started (or to a fixed landing page). `returnTo` is the
-   * same-origin path, query and hash of that page; navigate to it for real
-   * (`location.replace(returnTo)`) so widgets that read the hash at mount,
-   * such as the admin panel, see it.
+   * where they started (or to a fixed landing page). `returnTo` is always a
+   * same-origin path with its query and hash, or "/" when the stored value
+   * is anything else (another origin, `//host`, `javascript:`), so it is
+   * safe to navigate to. Navigate for real (`location.replace(returnTo)`)
+   * so widgets that read the hash at mount, such as the admin panel, see it.
    *
    * Mutually exclusive with `ensureAuthenticated()` — the host page
    * calls one or the other depending on whether it is the "sign-in"
