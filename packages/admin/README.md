@@ -86,6 +86,97 @@ and destroys it on `unmount()`.
 React hosts that manage their own shadow root or styles can render
 `<AdminRoot runtime apiBaseUrl … />` and inject `adminStyles` themselves.
 
+## Floating panel
+
+`mode: "panel"` turns the console into a floating settings dialog, like
+claude.ai's settings: a section nav on the left and the chosen section on the
+right, full screen with a drill-in list on phones. It is a modal dialog: it
+traps focus, closes on Escape, the backdrop or the close button, and hands
+focus back to whatever opened it. The default mode stays the inline console.
+
+Sections, in order, with their ids:
+
+| Id               | Section               | Holds                               |
+| ---------------- | --------------------- | ----------------------------------- |
+| `general`        | General               | Partition details, branding, locale |
+| `members`        | Members & permissions | People, roles and the role guide    |
+| `authentication` | Authentication        | Sign-in settings                    |
+| `payments`       | Payments              | Payment channels                    |
+| `notifications`  | Notifications         | Notification channels and templates |
+| `other`          | Other settings        | Everything else                     |
+
+A section with nothing in it says "Nothing to configure here yet."
+
+### Script tag
+
+```html
+<a href="#stawi-admin" class="admin-link">Settings</a>
+<a href="#stawi-admin/payments">Payment settings</a>
+<button class="admin-link" data-admin-section="members">Team</button>
+
+<script
+  src="https://cdn.jsdelivr.net/npm/@stawi/admin/dist/admin.iife.js"
+  data-api-base-url="https://api.stawi.org"
+  data-installation-id="YOUR_INSTALLATION_ID"
+  data-mode="panel"
+  data-open-selector=".admin-link"
+></script>
+```
+
+- `data-open-selector`: a click on any matching element opens the panel, at
+  the section its `data-admin-section` names.
+- The URL hash `#stawi-admin` or `#stawi-admin/<section>` opens it, on load
+  and whenever the hash changes.
+- While the panel is open, the hash follows the section, so a reload, a
+  sign-in round trip or Back/Forward reopens it where it was. Closing removes
+  that hash, and moving to another hash closes the panel.
+- This only happens when the page's hash was empty (or already ours) when the
+  panel opened. A host that routes by hash (`#/dashboard`) keeps its hash
+  untouched; there the panel opens from `open()` and `data-open-selector`, and
+  deep links and sign-in restore do not apply.
+
+### Keyboard
+
+- Escape closes the panel, except when pressed in a text field, a select or
+  another editable control (it keeps its usual meaning there), inside a
+  `[data-no-escape]` region, or while a dialog inside the panel is open
+  (Escape closes that dialog).
+- With a wizard open, Escape and the Back button return to the section's
+  list, asking first if something typed would be lost.
+
+### Programmatic
+
+```ts
+const admin = mount({ runtime, apiBaseUrl, mode: "panel" });
+
+admin.open(); // at the section list on phones, General elsewhere
+admin.open("payments"); // straight to a section
+admin.isOpen(); // true
+admin.close();
+```
+
+In the inline mode `open()` and `close()` do nothing and `isOpen()` is always
+true. React hosts can render `<AdminRoot mode="panel" section onSectionChange
+onClose … />` while the panel is open.
+
+### Who sees what
+
+Partition owners and admins, and platform operators (who also get the
+partition picker), see every section. Anyone else sees what the inline console
+showed them: Members & permissions, plus only the sections holding a wizard
+the server let them use. The server still filters every manifest by
+permission, as before.
+
+### Which section a wizard lands in
+
+A wizard declares its section with `section` on `common.v1.Wizard` (any case):
+`general`, `members`, `authentication`, `payments`, `notifications` or
+`other`. A service can move a wizard by changing its manifest; no widget
+release is needed. Wizards without the field, or with a value the widget does
+not know, fall back by service: tenancy goes to General, payment and checkout
+to Payments, notification to Notifications, and authentication to
+Authentication. Anything else lands in Other settings.
+
 ## Theming
 
 The console uses the same `--aiw-*` tokens as `@stawi/profile` and

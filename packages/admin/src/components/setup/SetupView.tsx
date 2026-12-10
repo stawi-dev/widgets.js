@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAdmin } from "../../context.js";
 import type { Caller } from "../../caller.js";
 import type {
@@ -13,6 +13,8 @@ import { parseManifests } from "../../wizards/manifests.js";
 import { parseProbe } from "../../wizards/probe.js";
 import { ProbeBadge } from "./ProbeBadge.js";
 import { WizardView } from "./WizardView.js";
+import { Dialog } from "../Dialog.js";
+import { useInPanel, usePanelEscape } from "../../panel/escape.js";
 
 interface SetupViewProps {
   caller: Caller;
@@ -22,17 +24,24 @@ interface SetupViewProps {
 type Load = "loading" | "error" | "ready";
 const keyOf = (m: AdminManifest, w: AdminWizard) => `${m.service}/${w.id}`;
 
-/**
- * The onboarding checklist: every wizard the caller may use, grouped by
- * service, each with its live check state. Opens a wizard in place.
- */
-export function SetupView({ caller, partitionId }: SetupViewProps) {
+/** The caller's admin manifests and each wizard's live check state. */
+export interface SetupState {
+  load: Load;
+  manifests: AdminManifest[];
+  /** Services whose manifest needs a newer admin build. */
+  outdated: string[];
+  probes: Record<string, ProbeResult>;
+  check: (m: AdminManifest, w: AdminWizard) => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+/** Loads the manifests for a partition and runs every wizard's check. */
+export function useSetup(caller: Caller, partitionId: string): SetupState {
   const { tenancy, rpc, t } = useAdmin();
   const [load, setLoad] = useState<Load>("loading");
   const [manifests, setManifests] = useState<AdminManifest[]>([]);
   const [outdated, setOutdated] = useState<string[]>([]);
   const [probes, setProbes] = useState<Record<string, ProbeResult>>({});
-  const [open, setOpen] = useState<string | null>(null);
 
   const check = useCallback(
     async (m: AdminManifest, w: AdminWizard) => {
@@ -73,20 +82,157 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
     void refresh();
   }, [refresh]);
 
+  return { load, manifests, outdated, probes, check, refresh };
+}
+
+/**
+ * The onboarding checklist: every wizard the caller may use, grouped by
+ * service, each with its live check state. Opens a wizard in place.
+ */
+export function SetupView({ caller, partitionId }: SetupViewProps) {
+  const { t } = useAdmin();
+  const setup = useSetup(caller, partitionId);
+  return (
+    <SetupList
+      setup={setup}
+      partitionId={partitionId}
+      title={t("setup.title")}
+      lead={t("setup.lead")}
+      empty={t("setup.empty")}
+      showOutdated
+    />
+  );
+}
+
+interface SetupListProps {
+  setup: SetupState;
+  partitionId: string;
+  title: string;
+  lead?: string;
+  /** Shown when no wizard is left after `only`. */
+  empty: string;
+  /** Keeps only the wizards this returns true for. */
+  only?: (m: AdminManifest, w: AdminWizard) => boolean;
+  /** Lists services whose manifest needs a newer admin build. */
+  showOutdated?: boolean;
+}
+
+/** A checklist of wizards from `setup`; opens one in place. */
+export function SetupList({
+  setup,
+  partitionId,
+  title,
+  lead,
+  empty,
+  only,
+  showOutdated = false,
+}: SetupListProps) {
+  const { t } = useAdmin();
+  const { load, probes, check, refresh } = setup;
+  const outdated = showOutdated ? setup.outdated : [];
+  const [open, setOpen] = useState<string | null>(null);
+  const titleId = useId();
+  // Only a panel section filters; the inline list shows what it always did.
+  const manifests = only
+    ? setup.manifests
+        .map((m) => ({
+          ...m,
+          wizards: (m.wizards ?? []).filter((w) => only(m, w)),
+        }))
+        .filter((m) => m.wizards.length > 0)
+    : setup.manifests;
+
   const all = manifests.flatMap((m) =>
     (m.wizards ?? []).map((w) => ({ m, w })),
   );
   const current = all.find(({ m, w }) => keyOf(m, w) === open);
+
+  // In the panel, Escape in a wizard goes back to the list, after asking
+  // when something typed would be lost. Typing marks the wizard dirty; a
+  // save or a step change (which already reloads the form) clears it.
+  const inPanel = useInPanel();
+  const dirty = useRef(false);
+  const [confirmBack, setConfirmBack] = useState(false);
+  const back = useCallback(() => {
+    dirty.current = false;
+    setConfirmBack(false);
+    setOpen(null);
+  }, []);
+  // Escape and the Back button both ask first in the panel; inline, Back
+  // leaves as it always did.
+  const requestBack = () => {
+    if (inPanel && dirty.current) setConfirmBack(true);
+    else back();
+  };
+  usePanelEscape(!!current, () => {
+    requestBack();
+    return true;
+  });
+
+  // Back on the list, focus the wizard that was open.
+  const lastOpen = useRef<string | null>(null);
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const was = lastOpen.current;
+    lastOpen.current = open;
+    if (!inPanel || open || !was) return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-wizard]");
+    [...(buttons ?? [])].find((b) => b.dataset.wizard === was)?.focus();
+  }, [open, inPanel]);
+
   if (current) {
     return (
-      <WizardView
-        manifest={current.m}
-        wizard={current.w}
-        partitionId={partitionId}
-        probe={probes[keyOf(current.m, current.w)]}
-        onBack={() => setOpen(null)}
-        onSaved={() => void check(current.m, current.w)}
-      />
+      <div
+        className="adm-wizard-host"
+        onInput={() => (dirty.current = true)}
+        onChange={() => (dirty.current = true)}
+        onClickCapture={(e) => {
+          // Moving to another step reloads the form; the current one doesn't.
+          const step = (e.target as Element).closest?.(".adm-stepper__btn");
+          if (step && step.getAttribute("aria-current") !== "step")
+            dirty.current = false;
+        }}
+      >
+        <WizardView
+          manifest={current.m}
+          wizard={current.w}
+          partitionId={partitionId}
+          probe={probes[keyOf(current.m, current.w)]}
+          onBack={requestBack}
+          onSaved={() => {
+            dirty.current = false;
+            void check(current.m, current.w);
+          }}
+        />
+        {confirmBack && (
+          <Dialog
+            title={t("panel.discard.title")}
+            size="compact"
+            onClose={() => setConfirmBack(false)}
+          >
+            <p>{t("panel.discard.body")}</p>
+            <div className="adm-actions">
+              <span className="adm-actions__spacer" />
+              <button
+                type="button"
+                className="adm-btn adm-btn--ghost"
+                data-autofocus
+                onClick={() => setConfirmBack(false)}
+              >
+                {t("panel.discard.keep")}
+              </button>
+              <button
+                type="button"
+                className="adm-btn adm-btn--danger"
+                onClick={back}
+              >
+                {t("panel.discard.confirm")}
+              </button>
+            </div>
+          </Dialog>
+        )}
+      </div>
     );
   }
 
@@ -96,21 +242,22 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
 
   return (
     <section
+      ref={listRef}
       className="adm-view"
-      aria-labelledby="adm-setup-title"
+      aria-labelledby={titleId}
       aria-busy={load === "loading"}
     >
       <header className="adm-view__head">
         <div>
-          <h3 id="adm-setup-title" className="adm-view__title">
-            {t("setup.title")}
+          <h3 id={titleId} className="adm-view__title">
+            {title}
             {load === "ready" && all.length > 0 && (
               <span className="adm-count">
                 {t("setup.progress", { done, total: all.length })}
               </span>
             )}
           </h3>
-          <p className="adm-view__lead">{t("setup.lead")}</p>
+          {lead && <p className="adm-view__lead">{lead}</p>}
         </div>
       </header>
 
@@ -118,7 +265,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
         <div
           className="adm-progress"
           role="progressbar"
-          aria-label={t("setup.title")}
+          aria-label={title}
           aria-valuemin={0}
           aria-valuemax={all.length}
           aria-valuenow={done}
@@ -153,7 +300,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
         </div>
       )}
       {load === "ready" && all.length === 0 && outdated.length === 0 && (
-        <p className="adm-empty">{t("setup.empty")}</p>
+        <p className="adm-empty">{empty}</p>
       )}
 
       {load === "ready" &&
@@ -191,6 +338,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
                                 .join(" ")
                             : undefined
                         }
+                        data-wizard={key}
                         onClick={() => setOpen(key)}
                       >
                         {w.title}
@@ -198,7 +346,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
                       <span className="adm-checklist__meta">
                         {n === 1
                           ? t("setup.stepCount.one")
-                          : t("setup.stepCount", { n })}
+                          : n > 1 && t("setup.stepCount", { n })}
                         {w.scope === "PLATFORM" && (
                           <span className="adm-tag">{t("setup.platform")}</span>
                         )}

@@ -1,0 +1,259 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
+import { mount, type MountHandle, type MountOptions } from "../../index.js";
+import { optionsFromScript } from "../../bootstrap.js";
+import { CHECKOUT_MANIFEST, setupWorld } from "../helpers/setup-world.js";
+import tenancyManifest from "../fixtures/tenancy-manifest.json";
+
+const API = "https://api.stawi.org";
+
+let handle: MountHandle | undefined;
+
+async function mountPanel(extra: Partial<MountOptions> = {}) {
+  await act(async () => {
+    handle = mount({
+      apiBaseUrl: API,
+      runtime: setupWorld({ manifests: [tenancyManifest, CHECKOUT_MANIFEST] }),
+      mode: "panel",
+      ...extra,
+    });
+  });
+  return handle!;
+}
+
+const shadow = () =>
+  document.querySelector("[data-stawi-admin]")!
+    .shadowRoot as unknown as HTMLElement;
+const dialog = () => shadow().querySelector('[role="dialog"]');
+const current = () =>
+  shadow().querySelector('[aria-current="page"]')?.textContent ?? null;
+
+describe("mount in panel mode", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    history.replaceState(null, "", "/");
+  });
+  afterEach(() => {
+    act(() => handle?.unmount());
+    handle = undefined;
+  });
+
+  it("starts closed, opens and closes through the handle", async () => {
+    const h = await mountPanel();
+    expect(dialog()).toBeNull();
+    expect(h.isOpen()).toBe(false);
+
+    await act(async () => h.open());
+    expect(h.isOpen()).toBe(true);
+    expect(dialog()!.getAttribute("aria-modal")).toBe("true");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    act(() => h.close());
+    expect(h.isOpen()).toBe(false);
+    expect(dialog()).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("opens at a named section, and an unknown one at the list", async () => {
+    const h = await mountPanel();
+    await act(async () => h.open("payments"));
+    await waitFor(() => expect(current()).toBe("Payments"));
+    expect(
+      shadow().querySelector(".adm-panel__split")!.getAttribute("data-drill"),
+    ).toBe("section");
+    act(() => h.close());
+
+    await act(async () => h.open("nope"));
+    await waitFor(() =>
+      expect(
+        shadow().querySelector(".adm-panel__split")?.getAttribute("data-drill"),
+      ).toBe("list"),
+    );
+  });
+
+  it("closes on Escape and gives focus back to the opener", async () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    const h = await mountPanel();
+    opener.focus();
+    await act(async () => h.open());
+    // Focus moved into the dialog (the shadow host holds it from outside).
+    expect(document.activeElement).not.toBe(opener);
+    fireEvent.keyDown(dialog()!, { key: "Escape" });
+    expect(h.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("opens from the #stawi-admin hash on load and on change, and clears it on close", async () => {
+    history.replaceState(null, "", "/page?x=1#stawi-admin/payments");
+    const h = await mountPanel();
+    expect(h.isOpen()).toBe(true);
+    await waitFor(() => expect(current()).toBe("Payments"));
+    act(() => h.close());
+    expect(location.hash).toBe("");
+    expect(location.search).toBe("?x=1");
+
+    await act(async () => {
+      location.hash = "#stawi-admin";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(h.isOpen()).toBe(true);
+  });
+
+  it("keeps the hash on the open section and closes when the hash moves away", async () => {
+    const h = await mountPanel();
+    await act(async () => h.open());
+    expect(location.hash).toBe("#stawi-admin");
+    const payments = await waitFor(() =>
+      within(shadow()).getByRole("button", { name: "Payments" }),
+    );
+    await act(async () => fireEvent.click(payments));
+    expect(location.hash).toBe("#stawi-admin/payments");
+
+    await act(async () => {
+      location.hash = "#pricing";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(h.isOpen()).toBe(false);
+    // Someone else's hash is left as it is.
+    expect(location.hash).toBe("#pricing");
+  });
+
+  it("writes its hash on a plain page and removes it on close", async () => {
+    history.replaceState(null, "", "/page?q=1");
+    const h = await mountPanel();
+    await act(async () => h.open("members"));
+    expect(location.hash).toBe("#stawi-admin/members");
+    act(() => h.close());
+    expect(location.hash).toBe("");
+    expect(location.pathname + location.search).toBe("/page?q=1");
+  });
+
+  it("leaves a hash-routed host's hash alone", async () => {
+    history.replaceState(null, "", "/app?q=1#/dashboard");
+    const h = await mountPanel();
+    await act(async () => h.open());
+    expect(location.hash).toBe("#/dashboard");
+    const payments = await waitFor(() =>
+      within(shadow()).getByRole("button", { name: "Payments" }),
+    );
+    await act(async () => fireEvent.click(payments));
+    await waitFor(() => expect(current()).toBe("Payments"));
+    expect(location.hash).toBe("#/dashboard");
+
+    // The host's own route change does not close a panel it opened.
+    await act(async () => {
+      location.hash = "#/orders";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(h.isOpen()).toBe(true);
+
+    act(() => h.close());
+    expect(location.hash).toBe("#/orders");
+    expect(location.pathname + location.search).toBe("/app?q=1");
+  });
+
+  it("stops following the hash after unmount", async () => {
+    const h = await mountPanel();
+    act(() => h.unmount());
+    handle = undefined;
+    location.hash = "#stawi-admin/payments";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(h.isOpen()).toBe(false);
+  });
+
+  it("gives focus back to an opener inside another shadow root", async () => {
+    const other = document.createElement("div");
+    document.body.appendChild(other);
+    const otherShadow = other.attachShadow({ mode: "open" });
+    const opener = document.createElement("button");
+    otherShadow.appendChild(opener);
+    const h = await mountPanel();
+    opener.focus();
+    expect(otherShadow.activeElement).toBe(opener);
+    await act(async () => h.open());
+    expect(otherShadow.activeElement).toBeNull();
+    act(() => h.close());
+    expect(otherShadow.activeElement).toBe(opener);
+  });
+
+  it("ignores other hashes", async () => {
+    history.replaceState(null, "", "/#stawi-administrator");
+    const h = await mountPanel();
+    expect(h.isOpen()).toBe(false);
+  });
+
+  it("opens from elements matching openSelector, at their data-admin-section", async () => {
+    document.body.innerHTML =
+      '<a class="open-admin" href="/settings" data-admin-section="members"><span>Settings</span></a><button class="other">x</button>';
+    const h = await mountPanel({ openSelector: ".open-admin" });
+    fireEvent.click(document.querySelector(".other")!);
+    expect(h.isOpen()).toBe(false);
+    const inner = document.querySelector(".open-admin span")!;
+    let prevented = false;
+    await act(async () => {
+      prevented = !fireEvent.click(inner);
+    });
+    expect(prevented).toBe(true);
+    expect(h.isOpen()).toBe(true);
+    await waitFor(() => expect(current()).toBe("Members & permissions"));
+  });
+
+  it("ignores clicks inside the panel even when the selector matches its host's ancestor", async () => {
+    const wrap = document.createElement("div");
+    wrap.className = "wrap";
+    wrap.setAttribute("data-admin-section", "payments");
+    document.body.appendChild(wrap);
+    const h = await mountPanel({ target: wrap, openSelector: ".wrap" });
+    await act(async () => h.open("members"));
+    await waitFor(() => expect(current()).toBe("Members & permissions"));
+    const inside = within(shadow()).getByRole("button", { name: "General" });
+    let notPrevented = true;
+    await act(async () => {
+      notPrevented = fireEvent.click(inside);
+    });
+    expect(notPrevented).toBe(true);
+    expect(current()).toBe("General");
+  });
+
+  it("survives an invalid openSelector", async () => {
+    const h = await mountPanel({ openSelector: "[[nope" });
+    fireEvent.click(document.body);
+    expect(h.isOpen()).toBe(false);
+  });
+
+  it("stops listening after unmount", async () => {
+    const h = await mountPanel({ openSelector: "body" });
+    act(() => h.unmount());
+    handle = undefined;
+    fireEvent.click(document.body);
+    expect(h.isOpen()).toBe(false);
+  });
+
+  it("leaves the inline console as the default", async () => {
+    await act(async () => {
+      handle = mount({ apiBaseUrl: API, runtime: setupWorld() });
+    });
+    expect(handle!.isOpen()).toBe(true);
+    await waitFor(() =>
+      expect(
+        within(shadow()).getByRole("navigation", { name: "Admin" }),
+      ).toBeTruthy(),
+    );
+    expect(dialog()).toBeNull();
+  });
+});
+
+describe("script-tag panel options", () => {
+  it("reads data-mode and data-open-selector", () => {
+    const s = document.createElement("script");
+    s.setAttribute("data-api-base-url", API);
+    s.setAttribute("data-mode", "panel");
+    s.setAttribute("data-open-selector", "#admin-link");
+    expect(optionsFromScript(s)).toEqual(
+      expect.objectContaining({ mode: "panel", openSelector: "#admin-link" }),
+    );
+    s.setAttribute("data-mode", "sideways");
+    expect(optionsFromScript(s)!.mode).toBeUndefined();
+  });
+});

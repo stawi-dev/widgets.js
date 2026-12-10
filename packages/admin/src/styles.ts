@@ -1,3 +1,5 @@
+import { panelStyles } from "./panel/styles.js";
+
 /**
  * Styles for the admin console, injected into its shadow root.
  *
@@ -632,4 +634,5 @@ export const adminStyles = `
 @media (prefers-color-scheme: dark) { :host([data-theme="auto"]) { ${DARK} } }
 :host([hidden]) { display: none; }
 ${RULES}
+${panelStyles}
 `;
