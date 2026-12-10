@@ -81,6 +81,37 @@ describe("accessibility (axe)", () => {
     await screen.findByText(/No one has access yet/);
     expect(await violations(container)).toEqual([]);
     fireEvent.click(screen.getByRole("link", { name: "Setup" }));
+    await screen.findByText("We couldn't load the setup list.");
+    expect(await violations(container)).toEqual([]);
+  });
+});
+
+describe("accessibility (axe): setup", () => {
+  it("checklist and wizard", async () => {
+    const { setupWorld, OPPORTUNITIES_MANIFEST } =
+      await import("../helpers/setup-world.js");
+    const tenancy = (await import("../fixtures/tenancy-manifest.json")).default;
+    const { container } = render(
+      <AdminRoot
+        runtime={setupWorld({ manifests: [tenancy, OPPORTUNITIES_MANIFEST] })}
+        apiBaseUrl={API}
+        initialView="setup"
+      />,
+    );
+    const partition = await screen.findByRole("button", { name: "Partition" });
+    await screen.findByText("Needs setup");
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(partition);
+    await screen.findByLabelText("Name");
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /Branding/ }));
+    await screen.findByLabelText("Branding name");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Locale and currencies/ }),
+    );
+    await screen.findByLabelText("Add to Currencies");
     expect(await violations(container)).toEqual([]);
   });
 });

@@ -68,6 +68,30 @@ export interface ConnectTransport {
   stream<T>(rpc: string, body: unknown): Promise<T[]>;
 }
 
+/** One unary Connect JSON call to a full URL. */
+export async function connectUnary<T>(
+  runtime: Pick<AuthRuntime, "fetch">,
+  url: string,
+  body: unknown,
+): Promise<T> {
+  const res = await runtime
+    .fetch<T>(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+      },
+      body: JSON.stringify(body),
+    })
+    .catch((err: unknown) => {
+      throw toAdminError(err);
+    });
+  // Some deployments answer 200 with a bare Connect error body.
+  const embedded = fromConnectError(res);
+  if (embedded) throw embedded;
+  return (res ?? {}) as T;
+}
+
 /** Connect JSON over the auth runtime (tokens, DPoP) for one service. */
 export function connectTransport(
   runtime: Pick<AuthRuntime, "fetch">,
@@ -78,23 +102,8 @@ export function connectTransport(
   const url = (rpc: string) => `${base}/${service}/${rpc}`;
 
   return {
-    async unary<T>(rpc: string, body: unknown): Promise<T> {
-      const res = await runtime
-        .fetch<T>(url(rpc), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Connect-Protocol-Version": "1",
-          },
-          body: JSON.stringify(body),
-        })
-        .catch((err: unknown) => {
-          throw toAdminError(err);
-        });
-      // Some deployments answer 200 with a bare Connect error body.
-      const embedded = fromConnectError(res);
-      if (embedded) throw embedded;
-      return (res ?? {}) as T;
+    unary<T>(rpc: string, body: unknown): Promise<T> {
+      return connectUnary<T>(runtime, url(rpc), body);
     },
 
     async stream<T>(rpc: string, body: unknown): Promise<T[]> {

@@ -4,6 +4,7 @@ import { AdminContext, type AdminContextValue } from "../context.js";
 import { translator } from "../i18n/index.js";
 import { createTenancyClient } from "../services/tenancy-client.js";
 import { createProfileResolver } from "../services/profile-resolver.js";
+import { createAdminRpc } from "../services/admin-rpc.js";
 import type { AdminRootProps } from "../types.js";
 import { SignIn } from "./SignIn.js";
 import { Console } from "./Console.js";
@@ -40,6 +41,7 @@ export function AdminRoot(props: AdminRootProps) {
         profileApiBaseUrl:
           props.profileApiBaseUrl ?? join(apiBaseUrl, "profile"),
       }),
+      rpc: createAdminRpc({ runtime, apiBaseUrl }),
       t: translator(locale),
       locale,
       signInUrl: props.signInUrl || defaultSignInUrl(),

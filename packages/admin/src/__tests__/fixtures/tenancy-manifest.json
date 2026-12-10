@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "service": "service_tenancy",
+  "audiencePath": "/tenancy",
+  "wizards": [
+    {
+      "id": "partition",
+      "title": "Partition",
+      "scope": "PARTITION",
+      "check": {
+        "procedure": "/tenancy.v1.TenancyService/CheckPartitionSetup"
+      },
+      "steps": [
+        {
+          "id": "details",
+          "title": "Details",
+          "load": { "procedure": "/tenancy.v1.TenancyService/GetPartition" },
+          "save": { "procedure": "/tenancy.v1.TenancyService/UpdatePartition" },
+          "fields": [
+            { "path": "name", "type": "TEXT", "required": true },
+            { "path": "description", "type": "TEXT" }
+          ]
+        },
+        {
+          "id": "branding",
+          "title": "Branding",
+          "load": { "procedure": "/tenancy.v1.TenancyService/GetPartition" },
+          "save": { "procedure": "/tenancy.v1.TenancyService/UpdatePartition" },
+          "fields": [
+            {
+              "path": "properties.branding_name",
+              "type": "TEXT",
+              "required": true
+            },
+            { "path": "properties.branding_logo_url", "type": "URL" },
+            { "path": "properties.branding_icon_url", "type": "URL" },
+            {
+              "path": "properties.branding_primary_colour",
+              "type": "COLOUR",
+              "required": true
+            },
+            {
+              "path": "properties.branding_background_colour",
+              "type": "COLOUR"
+            },
+            { "path": "properties.branding_accent_colour", "type": "COLOUR" },
+            { "path": "properties.support_email", "type": "EMAIL" },
+            { "path": "properties.support_url", "type": "URL" },
+            { "path": "properties.privacy_policy_url", "type": "URL" },
+            { "path": "properties.terms_of_service_url", "type": "URL" }
+          ]
+        },
+        {
+          "id": "locale",
+          "title": "Locale and currencies",
+          "load": { "procedure": "/tenancy.v1.TenancyService/GetPartition" },
+          "save": { "procedure": "/tenancy.v1.TenancyService/UpdatePartition" },
+          "fields": [
+            { "path": "properties.locale", "type": "LOCALE" },
+            {
+              "path": "properties.currencies",
+              "type": "ORDERED_LIST",
+              "help": "ISO 4217 codes, preferred first"
+            },
+            {
+              "path": "properties.default_currency",
+              "type": "CURRENCY",
+              "help": "One of the currencies"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

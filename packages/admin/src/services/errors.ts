@@ -5,6 +5,9 @@
  * ("invalid_response", "unsupported").
  */
 export class AdminError extends Error {
+  /** Connect error details (e.g. protovalidate violations), when sent. */
+  details?: unknown[];
+
   constructor(
     public readonly code: string,
     message: string,
@@ -21,12 +24,18 @@ export function adminError(code: string, detail?: string): AdminError {
 /** Turns a Connect error object into an `AdminError`, or undefined without a code. */
 export function fromConnectError(value: unknown): AdminError | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { code, message } = value as { code?: unknown; message?: unknown };
+  const { code, message, details } = value as {
+    code?: unknown;
+    message?: unknown;
+    details?: unknown;
+  };
   if (typeof code !== "string" || code.length === 0) return undefined;
-  return adminError(
+  const err = adminError(
     code,
     typeof message === "string" && message.length > 0 ? message : undefined,
   );
+  if (Array.isArray(details)) err.details = details;
+  return err;
 }
 
 /**

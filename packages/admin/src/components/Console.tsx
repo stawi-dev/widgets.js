@@ -139,7 +139,11 @@ export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
           roles={roleCatalog(namespaces)}
         />
       ) : (
-        <SetupView />
+        <SetupView
+          key={partitionId}
+          caller={caller}
+          partitionId={partitionId}
+        />
       )}
     </Shell>
   );

@@ -1,0 +1,462 @@
+import { describe, it, expect } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  within,
+  waitFor,
+} from "@testing-library/react";
+import { AdminRoot } from "../../components/AdminRoot.js";
+import { RpcFailure } from "../helpers/fake-runtime.js";
+import {
+  CHECKOUT_MANIFEST,
+  OPPORTUNITIES_MANIFEST,
+  setupWorld,
+} from "../helpers/setup-world.js";
+import tenancyManifest from "../fixtures/tenancy-manifest.json";
+
+const API = "https://api.stawi.org";
+
+function open(runtime: ReturnType<typeof setupWorld>) {
+  render(<AdminRoot runtime={runtime} apiBaseUrl={API} initialView="setup" />);
+}
+
+async function badgeFor(title: string) {
+  const button = await screen.findByRole("button", { name: title });
+  const id = button.getAttribute("aria-describedby")!;
+  return () =>
+    button.ownerDocument.getElementById(id.split(" ")[0]!)!.textContent;
+}
+
+async function openWizard(
+  runtime: ReturnType<typeof setupWorld>,
+  title = "Partition",
+) {
+  open(runtime);
+  fireEvent.click(await screen.findByRole("button", { name: title }));
+  return screen.findByRole("heading", { name: title, level: 3 });
+}
+
+const last = <T,>(xs: T[]): T => xs[xs.length - 1]!;
+
+const calls = (rt: ReturnType<typeof setupWorld>, rpc: string) =>
+  rt.calls.filter((c) => c.rpc === rpc);
+
+describe("setup checklist", () => {
+  it("lists wizards by service with their check state", async () => {
+    const runtime = setupWorld({
+      manifests: [tenancyManifest, OPPORTUNITIES_MANIFEST, CHECKOUT_MANIFEST],
+    });
+    open(runtime);
+
+    expect(
+      await screen.findByRole("heading", { name: "Tenancy" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Opportunities" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Checkout" })).toBeTruthy();
+
+    const partition = await badgeFor("Partition");
+    const alerts = await badgeFor("Job alerts");
+    const methods = await badgeFor("Payment methods");
+    await waitFor(() => expect(partition()).toBe("Needs setup"));
+    await waitFor(() => expect(alerts()).toBe("Complete"));
+    await waitFor(() => expect(methods()).toBe("Error"));
+    expect(screen.getByText("Add a primary colour")).toBeTruthy();
+    expect(screen.getByText("1 of 3 complete")).toBeTruthy();
+
+    expect(calls(runtime, "ListAdminManifests")[0]!.body).toEqual({
+      partitionId: "acme",
+    });
+    const check = calls(runtime, "CheckAlerts")[0]!;
+    expect(check.url).toBe(
+      `${API}/opportunities/opportunities.v1.OpportunitiesService/CheckAlerts`,
+    );
+    expect(check.body).toEqual({ partitionId: "acme" });
+  });
+
+  it("hides PLATFORM wizards from a partition admin and shows them to an operator", async () => {
+    const admin = setupWorld({ manifests: [CHECKOUT_MANIFEST] });
+    const { unmount } = render(
+      <AdminRoot runtime={admin} apiBaseUrl={API} initialView="setup" />,
+    );
+    await screen.findByRole("button", { name: "Payment methods" });
+    expect(
+      screen.queryByRole("button", { name: "Platform account" }),
+    ).toBeNull();
+    unmount();
+
+    const operator = setupWorld({
+      manifests: [CHECKOUT_MANIFEST],
+      roles: ["internal"],
+      claims: { sub: "op", partition_id: "acme" },
+    });
+    render(
+      <AdminRoot runtime={operator} apiBaseUrl={API} initialView="setup" />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Platform account" }),
+    ).toBeTruthy();
+  });
+
+  it("refuses a manifest from a newer schema", async () => {
+    open(
+      setupWorld({
+        manifests: [
+          { ...CHECKOUT_MANIFEST, schemaVersion: 2 },
+          tenancyManifest,
+        ],
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Update the admin to set up Checkout: it needs a newer version of this console.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Partition" })).toBeTruthy();
+  });
+
+  it("shows an empty state and a retryable error", async () => {
+    let fail = true;
+    const runtime = setupWorld({
+      routes: {
+        ListAdminManifests: () => {
+          if (fail) throw new RpcFailure("unavailable", "down", 503);
+          return { manifests: [] };
+        },
+      },
+    });
+    open(runtime);
+    const alert = await screen.findByRole("alert");
+    fail = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Nothing to set up/)).toBeTruthy();
+  });
+});
+
+describe("partition wizard (real tenancy manifest)", () => {
+  it("loads Details bound by id, saves id+version, and re-runs the check", async () => {
+    const runtime = setupWorld();
+    await openWizard(runtime);
+    const steps = screen.getByRole("list", { name: "Steps" });
+    expect(
+      within(steps)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["1Details", "2Branding", "3Locale and currencies"]);
+
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    expect(last(calls(runtime, "GetPartition")).body).toEqual({ id: "acme" });
+    expect(name.value).toBe("Acme Farms");
+    const checksBefore = calls(runtime, "CheckPartitionSetup").length;
+
+    fireEvent.change(name, { target: { value: "Acme Fresh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(calls(runtime, "UpdatePartition")[0]!.body).toEqual({
+      id: "acme",
+      name: "Acme Fresh",
+      description: "Fresh produce from Nakuru",
+      version: 3,
+    });
+    await waitFor(() =>
+      expect(calls(runtime, "CheckPartitionSetup").length).toBe(
+        checksBefore + 1,
+      ),
+    );
+  });
+
+  it("validates Branding on the client and sends only its property keys", async () => {
+    const runtime = setupWorld();
+    await openWizard(runtime);
+    fireEvent.click(screen.getByRole("button", { name: /Branding/ }));
+    const brand = (await screen.findByLabelText(
+      "Branding name",
+    )) as HTMLInputElement;
+    expect(brand.value).toBe("Acme");
+
+    fireEvent.change(brand, { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Branding primary colour"), {
+      target: { value: "green" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getAllByText("This field is required.").length).toBe(1);
+    expect(
+      screen.getByText("Enter a colour as #rrggbb, like #1f5f8b."),
+    ).toBeTruthy();
+    expect(brand.getAttribute("aria-invalid")).toBe("true");
+    expect(calls(runtime, "UpdatePartition")).toHaveLength(0);
+
+    fireEvent.change(brand, { target: { value: "Acme Fresh" } });
+    fireEvent.change(screen.getByLabelText("Branding primary colour"), {
+      target: { value: "#0B6E4F" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(calls(runtime, "UpdatePartition")[0]!.body).toEqual({
+      id: "acme",
+      name: "Acme Farms",
+      description: "Fresh produce from Nakuru",
+      version: 3,
+      properties: {
+        branding_name: "Acme Fresh",
+        branding_primary_colour: "#0B6E4F",
+      },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByText("Complete", { selector: ".adm-badge" }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("shows a version conflict with a Reload that fetches the latest", async () => {
+    const runtime = setupWorld();
+    await openWizard(runtime);
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    runtime.partition.version = 9;
+    runtime.partition.name = "Renamed elsewhere";
+    fireEvent.change(name, { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Someone else changed this; reload.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+        "Renamed elsewhere",
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Mine" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(last(calls(runtime, "UpdatePartition")).body.version).toBe(9);
+  });
+
+  it("shows a server field error against its field", async () => {
+    const runtime = setupWorld({
+      routes: {
+        UpdatePartition: () => {
+          throw new RpcFailure(
+            "invalid_argument",
+            "invalid partition properties: support_url must be an https URL",
+          );
+        },
+      },
+    });
+    await openWizard(runtime);
+    fireEvent.click(screen.getByRole("button", { name: /Branding/ }));
+    const url = await screen.findByLabelText("Support url");
+    fireEvent.change(screen.getByLabelText("Branding primary colour"), {
+      target: { value: "#000000" },
+    });
+    fireEvent.change(url, { target: { value: "http://acme.example/help" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const msg = await screen.findByText("Support url must be an https URL");
+    expect(url.getAttribute("aria-describedby")).toContain(msg.id);
+    expect(url.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("edits the ordered currency list and the default currency", async () => {
+    const runtime = setupWorld();
+    await openWizard(runtime);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Locale and currencies/ }),
+    );
+    const add = await screen.findByLabelText("Add to Currencies");
+    fireEvent.change(add, { target: { value: "USD" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move USD up" }));
+    fireEvent.change(screen.getByLabelText("Default currency"), {
+      target: { value: "USD" },
+    });
+    fireEvent.change(screen.getByLabelText("Locale"), {
+      target: { value: "sw-KE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(calls(runtime, "UpdatePartition")[0]!.body.properties).toEqual({
+      locale: "sw-KE",
+      currencies: ["USD", "KES"],
+      default_currency: "USD",
+    });
+  });
+});
+
+const DEMO = {
+  schemaVersion: 1,
+  service: "service_demo",
+  audiencePath: "/demo",
+  wizards: [
+    {
+      id: "all",
+      title: "Every field",
+      scope: "PARTITION",
+      steps: [
+        {
+          id: "one",
+          title: "One",
+          load: { procedure: "/demo.v1.DemoService/GetSettings" },
+          save: { procedure: "/demo.v1.DemoService/SaveSettings" },
+          actions: [
+            { procedure: "/demo.v1.DemoService/SendTest", label: "Send test" },
+            {
+              procedure: "/demo.v1.DemoService/GoLive",
+              label: "Go live",
+              reauth: true,
+            },
+          ],
+          fields: [
+            { path: "title", type: "TEXT", help: "Shown at the top" },
+            { path: "contact_email", type: "EMAIL" },
+            { path: "site", type: "URL" },
+            { path: "colour", type: "COLOUR" },
+            { path: "locale", type: "LOCALE" },
+            { path: "currency", type: "CURRENCY" },
+            { path: "mode", type: "ENUM", options: ["SANDBOX", "LIVE"] },
+            { path: "enabled", type: "BOOL" },
+            { path: "limit", type: "NUMBER" },
+            {
+              path: "order",
+              type: "ORDERED_LIST",
+              options: ["MPESA", "CARD", "BANK"],
+            },
+            { path: "alert_contacts", type: "CONTACT" },
+            { path: "body", type: "TEMPLATE_BODY" },
+            { path: "credentials.api_key", type: "SECRET" },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+describe("field types, secrets and actions", () => {
+  function demoWorld() {
+    return setupWorld({
+      manifests: [DEMO],
+      routes: {
+        GetSettings: () => ({
+          data: {
+            id: "s1",
+            version: 1,
+            title: "Hello",
+            colour: "#123456",
+            mode: "LIVE",
+            enabled: true,
+            limit: 5,
+            order: ["CARD"],
+            alert_contacts: ["c1"],
+            body: "Hi {{name}}",
+            credentials: { api_key: { set: true, updatedAt: "2026-12-01" } },
+          },
+        }),
+        SaveSettings: (b) => ({ data: { ...b } }),
+        SendTest: () => ({ message: "Test sent to ann@acme.co" }),
+        GoLive: () => ({ result: { state: "COMPLETE", message: "Live" } }),
+      },
+    });
+  }
+
+  it("renders a control per type, prefilled from the load", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    expect(
+      ((await screen.findByLabelText("Title")) as HTMLInputElement).value,
+    ).toBe("Hello");
+    expect(screen.getByText("Shown at the top")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Contact email") as HTMLInputElement).type,
+    ).toBe("email");
+    expect((screen.getByLabelText("Site") as HTMLInputElement).type).toBe(
+      "url",
+    );
+    expect(
+      (screen.getByLabelText("Colour picker") as HTMLInputElement).type,
+    ).toBe("color");
+    expect((screen.getByLabelText("Colour") as HTMLInputElement).value).toBe(
+      "#123456",
+    );
+    expect(screen.getByLabelText("Currency").tagName).toBe("SELECT");
+    expect((screen.getByLabelText("Mode") as HTMLSelectElement).value).toBe(
+      "LIVE",
+    );
+    expect((screen.getByLabelText("Enabled") as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((screen.getByLabelText("Limit") as HTMLInputElement).type).toBe(
+      "number",
+    );
+    expect(screen.getByLabelText("Add to Order").tagName).toBe("SELECT");
+    expect(
+      screen.getByRole("list", { name: "Alert contacts" }).textContent,
+    ).toContain("c1");
+    expect(screen.getByLabelText("Body").tagName).toBe("TEXTAREA");
+    expect(calls(runtime, "GetSettings")[0]!.url).toBe(
+      `${API}/demo/demo.v1.DemoService/GetSettings`,
+    );
+    expect(calls(runtime, "GetSettings")[0]!.body).toEqual({
+      partitionId: "acme",
+    });
+  });
+
+  it("never prefills a secret, sends it once, then clears it", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    const secret = (await screen.findByLabelText(
+      "Api key",
+    )) as HTMLInputElement;
+    expect(secret.type).toBe("password");
+    expect(secret.value).toBe("");
+    expect(screen.getByText("Set")).toBeTruthy();
+
+    fireEvent.change(secret, { target: { value: "sk_live_123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    const first = calls(runtime, "SaveSettings")[0]!.body;
+    expect(first.credentials).toEqual({ api_key: "sk_live_123" });
+    expect(first).toMatchObject({
+      partitionId: "acme",
+      id: "s1",
+      version: 1,
+      order: ["CARD"],
+      limit: 5,
+    });
+    expect((screen.getByLabelText("Api key") as HTMLInputElement).value).toBe(
+      "",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(runtime, "SaveSettings")).toHaveLength(2));
+    expect(calls(runtime, "SaveSettings")[1]!.body.credentials).toBeUndefined();
+  });
+
+  it("runs an action and shows its message", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+    expect(await screen.findByText("Test sent to ann@acme.co")).toBeTruthy();
+    expect(calls(runtime, "SendTest")[0]!.body).toEqual({
+      partitionId: "acme",
+    });
+  });
+
+  it("asks before a re-authenticated action", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = screen.getByRole("dialog", { name: "Confirm: Go live" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(calls(runtime, "GoLive")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Continue",
+      }),
+    );
+    expect(await screen.findByText("Live")).toBeTruthy();
+    expect(calls(runtime, "GoLive")).toHaveLength(1);
+  });
+});
