@@ -135,10 +135,13 @@ no domain knowledge; it follows these rules:
   for an updated admin instead.
 - **Platform wizards.** `PLATFORM` wizards are shown only to platform
   operators.
-- **Re-authentication.** An action or save marked `reauth` asks for
-  confirmation first. The auth runtime has no fresh-login (`max_age`) call yet,
-  so the five-minute re-authentication rule is enforced by the services
-  server-side.
+- **Re-authentication.** For an action or save marked `reauth`, the widget
+  currently shows only a confirmation dialog. Nothing yet requires a fresh
+  login: no service checks how recently the caller signed in, and the widget
+  does not ask the auth runtime for a new sign-in. Fresh-login enforcement is
+  planned but not yet in place. It needs a server-side `auth_time` /
+  `max_age` check in the services, plus a `max_age=300` re-login from the
+  widget.
 
 ## What the server enforces
 
