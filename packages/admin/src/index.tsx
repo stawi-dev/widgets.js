@@ -122,10 +122,14 @@ export function mount(options: MountOptions): MountHandle {
     </ShadowStyleProvider>,
   );
   // Report open/close before wiring the openers: a hash link may open the
-  // panel straight away. That report waits for a microtask, so the host's
-  // callback can already use the handle mount() returns.
-  let wasOpen = false;
+  // panel straight away. Reports made while mount() runs wait for a
+  // microtask, so the host's callback can already use the handle; any
+  // change after that queues behind them, so the host always sees open and
+  // close alternate, ending on the panel's state.
+  let lastReported = false;
   let mounted = false;
+  let delivering = false;
+  const queue: boolean[] = [];
   const report = (open: boolean) => {
     try {
       options.onOpenChange?.(open);
@@ -133,14 +137,22 @@ export function mount(options: MountOptions): MountHandle {
       console.error("[admin] onOpenChange threw", err);
     }
   };
+  const drain = () => {
+    delivering = true;
+    while (queue.length > 0) report(queue.shift()!);
+    delivering = false;
+  };
   const unsubscribe =
     isPanel && options.onOpenChange
       ? panel.subscribe(() => {
           const open = panel.isOpen();
-          if (open === wasOpen) return;
-          wasOpen = open;
-          if (mounted) report(open);
-          else queueMicrotask(() => report(open));
+          if (open === lastReported) return;
+          lastReported = open;
+          const idle = queue.length === 0 && !delivering;
+          queue.push(open);
+          if (!idle) return; // delivered by the drain already under way or due
+          if (mounted) drain();
+          else queueMicrotask(drain);
         })
       : () => undefined;
   const unwire = isPanel

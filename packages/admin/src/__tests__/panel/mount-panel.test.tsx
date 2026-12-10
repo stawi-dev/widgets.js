@@ -245,6 +245,33 @@ describe("mount in panel mode", () => {
     expect(location.hash).toBe("#pricing");
   });
 
+  it.each([
+    ["close()", (h: MountHandle) => h.close(), [true, false], false],
+    [
+      "close(); open()",
+      (h: MountHandle) => (h.close(), h.open()),
+      [true, false, true],
+      true,
+    ],
+  ] as const)(
+    "keeps reports in order when a hash-opened panel is changed during mount: %s",
+    async (_name, change, want, open) => {
+      history.replaceState(null, "", "/#stawi-admin");
+      const calls: boolean[] = [];
+      await act(async () => {
+        handle = mount({
+          apiBaseUrl: API,
+          runtime: setupWorld({ manifests: [tenancyManifest] }),
+          mode: "panel",
+          onOpenChange: (o) => calls.push(o),
+        });
+        change(handle);
+      });
+      expect(calls).toEqual(want);
+      expect(handle!.isOpen()).toBe(open);
+    },
+  );
+
   it("on a hash-routed host the callback sees the host's own hash at close", async () => {
     history.replaceState(null, "", "/app#/dashboard");
     const seen: [boolean, string][] = [];
