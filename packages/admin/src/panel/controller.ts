@@ -64,9 +64,10 @@ export function createPanelController() {
       if (!state.open) return;
       const strip = ownsHash && hasLocation() && HASH.test(location.hash);
       ownsHash = false;
-      set({ open: false, section: null });
-      // Drop our hash so the same link opens the panel again.
+      // Drop our hash so the same link opens the panel again, before anyone
+      // hears of the close, so they read the URL as it now is.
       if (strip) replaceHash("");
+      set({ open: false, section: null });
     },
     setSection(section: AdminSection | null) {
       if (state.open) set({ ...state, section });
