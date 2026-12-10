@@ -32,12 +32,15 @@ const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 export interface WorkerCore {
   state: AuthState;
   namespace: string;
-  prepareAuth(): Promise<{ authUrl: string; state: string; verifier: string }>;
+  prepareAuth(
+    opts?: AuthRequestOptions,
+  ): Promise<{ authUrl: string; state: string; verifier: string }>;
   completeAuth(args: {
     code: string;
     verifier: string;
     state: string;
     expectedState: string;
+    stepUp?: StepUpCheck;
   }): Promise<void>;
   completeFedcm(idToken: string, expectedNonce?: string): Promise<void>;
   getAccessToken(
@@ -68,10 +71,68 @@ export interface WorkerCore {
   }>;
   getRoles(): Promise<string[]>;
   getClaims(): Promise<Record<string, unknown>>;
+  /** `auth_time` of the access token held in memory, if it carries one. */
+  getAuthTime(): number | undefined;
+  /** Seconds since the user's last login, on the server's clock. */
+  getLoginAge(): number | undefined;
   logout(): Promise<{ endSessionUrl?: string }>;
   destroy(): void;
   onState(cb: (s: AuthState) => void): () => void;
   onSecurity(cb: (e: SecurityEvent) => void): () => void;
+}
+
+/** What a step-up sign-in must match before its tokens replace the old ones. */
+export interface StepUpCheck {
+  /** `sub` of the session that asked; absent when none was signed in. */
+  sub?: string;
+  /** Device time (ms) the reauth request was made. */
+  requestedAt: number;
+}
+
+/** Seconds of clock skew allowed when judging a step-up login's time. */
+const STEP_UP_SKEW = 30;
+
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+/**
+ * Throws REAUTH_REJECTED unless `accessToken` is for the same user and its
+ * login happened after the reauth request. The login time is judged on the
+ * server's clock: the login's age when the token was issued
+ * (`iat - auth_time`) must not exceed the device time since the request
+ * (plus skew), so a wrong device clock neither rejects nor admits wrongly.
+ */
+function assertStepUp(accessToken: string, check: StepUpCheck): void {
+  let claims: Record<string, unknown>;
+  try {
+    claims = decodeJwtPayload(accessToken);
+  } catch {
+    throw new AuthError("REAUTH_REJECTED", "step-up token is not a JWT");
+  }
+  if (check.sub !== undefined && claims.sub !== check.sub) {
+    throw new AuthError("REAUTH_REJECTED", "step-up signed in another user");
+  }
+  const authTime = num(claims.auth_time);
+  if (authTime === undefined) {
+    throw new AuthError("REAUTH_REJECTED", "step-up token has no auth_time");
+  }
+  const iat = num(claims.iat);
+  const fresh =
+    iat === undefined
+      ? authTime >= check.requestedAt / 1000 - STEP_UP_SKEW
+      : iat - authTime <=
+        (Date.now() - check.requestedAt) / 1000 + STEP_UP_SKEW;
+  if (!fresh) {
+    throw new AuthError("REAUTH_REJECTED", "step-up login predates request");
+  }
+}
+
+/** Extra authorize-request parameters for a step-up sign-in. */
+export interface AuthRequestOptions {
+  prompt?: "login";
+  /** Seconds; becomes `max_age`. */
+  maxAge?: number;
 }
 
 export async function createWorkerCore(
@@ -199,7 +260,7 @@ export async function createWorkerCore(
 
   // ----- handlers -----
 
-  async function prepareAuth() {
+  async function prepareAuth(opts?: AuthRequestOptions) {
     const { verifier, challenge } = await generatePkcePair();
     const s = crypto.randomUUID();
     const d = await getDiscovery(cfg.idpBaseUrl, cfg.timeouts);
@@ -214,6 +275,9 @@ export async function createWorkerCore(
     if (cfg.installationId)
       u.searchParams.set("installation_id", cfg.installationId);
     if (supportsDpop(d)) u.searchParams.set("dpop_jkt", "-"); // hydra hint
+    if (opts?.prompt) u.searchParams.set("prompt", opts.prompt);
+    if (opts?.maxAge !== undefined)
+      u.searchParams.set("max_age", String(opts.maxAge));
     return { authUrl: u.toString(), state: s, verifier };
   }
 
@@ -222,6 +286,7 @@ export async function createWorkerCore(
     verifier: string;
     state: string;
     expectedState: string;
+    stepUp?: StepUpCheck;
   }) {
     if (args.state !== args.expectedState)
       throw new AuthError("OAUTH_STATE_MISMATCH", "state mismatch");
@@ -232,6 +297,9 @@ export async function createWorkerCore(
       code: args.code,
       verifier: args.verifier,
     });
+    // Checked before anything is stored, so a refused step-up keeps the
+    // session as it was.
+    if (args.stepUp) assertStepUp(newTokens.accessToken, args.stepUp);
     const wrapped = await wrap(wk, newTokens.refreshToken);
     const s: Session = {
       wrapKey: wk,
@@ -419,6 +487,31 @@ export async function createWorkerCore(
     return decodeJwtPayload(fresh.accessToken);
   }
 
+  function accessClaims(): Record<string, unknown> | undefined {
+    if (!tokens?.accessToken) return undefined;
+    try {
+      return decodeJwtPayload(tokens.accessToken);
+    } catch {
+      return undefined;
+    }
+  }
+
+  function getAuthTime(): number | undefined {
+    return num(accessClaims()?.auth_time);
+  }
+
+  function getLoginAge(): number | undefined {
+    const claims = accessClaims();
+    const authTime = num(claims?.auth_time);
+    if (authTime === undefined) return undefined;
+    const iat = num(claims?.iat);
+    const receivedAt = tokens?.receivedAt;
+    if (iat === undefined || receivedAt === undefined) {
+      return Date.now() / 1000 - authTime;
+    }
+    return iat - authTime + Math.max(0, Date.now() - receivedAt) / 1000;
+  }
+
   function buildEndSessionUrl(endpoint: string, idTokenHint?: string): string {
     const url = new URL(endpoint);
     url.searchParams.set("client_id", cfg.clientId);
@@ -506,6 +599,8 @@ export async function createWorkerCore(
     upload: apiUpload,
     getRoles,
     getClaims,
+    getAuthTime,
+    getLoginAge,
     logout,
     destroy,
     onState: (cb) => {

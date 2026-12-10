@@ -92,6 +92,8 @@ export interface TokenSet {
   expiresAt: number;
   tokenType: "Bearer" | "DPoP";
   idToken?: string;
+  /** Device time (ms) the token endpoint answered; ages the login. */
+  receivedAt?: number;
 }
 
 export interface UserInfo {

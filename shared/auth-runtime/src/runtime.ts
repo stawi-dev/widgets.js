@@ -44,6 +44,9 @@ function assertFedcmIss(idToken: string, idpBaseUrl: string): void {
   }
 }
 
+/** Seconds; matches the server-side fresh-login window. */
+const DEFAULT_REAUTH_MAX_AGE = 300;
+
 declare const __STAWI_AUTH_VERSION__: string | undefined;
 
 export interface AuthRuntime {
@@ -91,6 +94,40 @@ export interface AuthRuntime {
   upload<T = unknown>(path: string, file: File): Promise<T>;
   getRoles(): Promise<string[]>;
   getClaims(): Promise<Record<string, unknown>>;
+  /**
+   * Step-up sign-in for actions that need a recent login. Runs the same
+   * full-page authorize redirect as sign-in, with `prompt=login` and
+   * `max_age=<maxAge>` (seconds, default 300), so the IdP asks for the
+   * user's credentials again even when it holds a session.
+   *
+   * Sign-in is a redirect, so the returned promise never resolves on this
+   * page: the page navigates away and whatever is in memory is lost. On
+   * the callback page `completeRedirect()` replaces the stored tokens with
+   * the fresh ones and returns the user to the same path and query. It
+   * refuses them with `REAUTH_REJECTED`, keeping the old session, when
+   * they are for a different user (`sub`) or their login (`auth_time`) is
+   * older than this request. Rejects with `INVALID_CONFIG` when `maxAge` is
+   * not a positive integer, and with the same errors as sign-in when the
+   * redirect cannot start.
+   */
+  reauthenticate(opts?: { maxAge?: number }): Promise<void>;
+  /**
+   * Seconds since the user's last interactive login, measured on the
+   * server's clock: `iat - auth_time` of the access token in memory plus
+   * the device time since that token arrived, so a wrong device clock does
+   * not skew it. Falls back to the device clock without `iat`. `undefined`
+   * when there is no access token yet or it has no `auth_time`; after a
+   * page load call `getClaims()` first.
+   */
+  getLoginAge(): number | undefined;
+  /**
+   * The `auth_time` claim (unix seconds of the user's last interactive
+   * login) of the access token held in memory, or `undefined` when there
+   * is none yet, the token is opaque or it has no numeric `auth_time`.
+   * After a page load the access token is fetched lazily; call
+   * `getClaims()` first when an up-to-date value matters.
+   */
+  getAuthTime(): number | undefined;
   logout(options?: { redirectToIdP?: boolean }): Promise<void>;
   onAuthStateChange(cb: (s: AuthState) => void): () => void;
   onSecurityEvent(cb: (e: SecurityEvent) => void): () => void;
@@ -106,7 +143,9 @@ export function createAuthRuntime(config: AuthConfig): AuthRuntime {
   const runtimeAbort = new AbortController();
   const corePromise: Promise<WorkerCore> = createWorkerCore(cfg);
   let currentState: AuthState = "initializing";
+  let coreRef: WorkerCore | null = null;
   void corePromise.then((c) => {
+    coreRef = c;
     c.onState((s) => {
       currentState = s;
     });
@@ -302,6 +341,34 @@ export function createAuthRuntime(config: AuthConfig): AuthRuntime {
     },
     async getClaims() {
       return (await corePromise).getClaims();
+    },
+    async reauthenticate(opts?: { maxAge?: number }) {
+      const maxAge = opts?.maxAge ?? DEFAULT_REAUTH_MAX_AGE;
+      if (!Number.isInteger(maxAge) || maxAge <= 0) {
+        throw new AuthError(
+          "INVALID_CONFIG",
+          "reauthenticate maxAge must be a positive whole number of seconds",
+        );
+      }
+      const core = await corePromise;
+      // The callback refuses tokens for another user or an older login.
+      let sub: string | undefined;
+      if (core.state === "authenticated") {
+        const claims = await core.getClaims().catch(() => undefined);
+        if (typeof claims?.sub === "string") sub = claims.sub;
+      }
+      await startRedirect(
+        cfg,
+        core,
+        { prompt: "login", maxAge },
+        { sub, requestedAt: Date.now() },
+      );
+    },
+    getAuthTime() {
+      return coreRef?.getAuthTime();
+    },
+    getLoginAge() {
+      return coreRef?.getLoginAge();
     },
     async logout(options?: { redirectToIdP?: boolean }) {
       const logoutResult = await (await corePromise).logout();

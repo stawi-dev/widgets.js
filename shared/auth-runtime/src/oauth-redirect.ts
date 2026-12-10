@@ -1,6 +1,10 @@
 import type { ResolvedConfig } from "./shared/types.js";
 import { AuthError } from "./shared/errors.js";
-import type { WorkerCore } from "./worker/auth-worker.js";
+import type {
+  AuthRequestOptions,
+  StepUpCheck,
+  WorkerCore,
+} from "./worker/auth-worker.js";
 
 // sessionStorage key. The version suffix lets us bump the shape later
 // without colliding with a stale entry left in a user's browser tab
@@ -11,6 +15,15 @@ interface Stash {
   state: string;
   verifier: string;
   returnTo: string;
+  stepUp?: StepUpCheck;
+}
+
+function readStepUp(v: unknown): StepUpCheck | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const { sub, requestedAt } = v as { sub?: unknown; requestedAt?: unknown };
+  if (typeof requestedAt !== "number" || !Number.isFinite(requestedAt))
+    return undefined;
+  return typeof sub === "string" ? { sub, requestedAt } : { requestedAt };
 }
 
 function readStash(): Stash | null {
@@ -28,7 +41,13 @@ function readStash(): Stash | null {
       typeof parsed.returnTo === "string" && parsed.returnTo.startsWith("/")
         ? parsed.returnTo
         : "/";
-    return { state: parsed.state, verifier: parsed.verifier, returnTo };
+    const stepUp = readStepUp(parsed.stepUp);
+    return {
+      state: parsed.state,
+      verifier: parsed.verifier,
+      returnTo,
+      ...(stepUp ? { stepUp } : {}),
+    };
   } catch {
     return null;
   }
@@ -55,8 +74,10 @@ function clearStash(): void {
 export async function startRedirect(
   _cfg: ResolvedConfig,
   core: WorkerCore,
+  authOpts?: AuthRequestOptions,
+  stepUp?: StepUpCheck,
 ): Promise<never> {
-  const { authUrl, state, verifier } = await core.prepareAuth();
+  const { authUrl, state, verifier } = await core.prepareAuth(authOpts);
   const returnTo = (() => {
     try {
       const loc = window.location;
@@ -69,7 +90,7 @@ export async function startRedirect(
   try {
     sessionStorage.setItem(
       STASH_KEY,
-      JSON.stringify({ state, verifier, returnTo }),
+      JSON.stringify({ state, verifier, returnTo, stepUp }),
     );
   } catch (err) {
     throw new AuthError(
@@ -118,6 +139,7 @@ export async function completeRedirect(
     state: returnedState,
     verifier: stash.verifier,
     expectedState: stash.state,
+    stepUp: stash.stepUp,
   });
   return { returnTo: stash.returnTo };
 }
