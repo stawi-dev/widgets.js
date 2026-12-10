@@ -286,6 +286,50 @@ describe("mount in panel mode", () => {
     ]);
   });
 
+  it("leaves an inert handle after unmount", async () => {
+    const onOpenChange = vi.fn();
+    const h = await mountPanel({ onOpenChange });
+    await act(async () => h.open());
+    act(() => h.unmount());
+    handle = undefined;
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+
+    await act(async () => h.open("payments"));
+    expect(h.isOpen()).toBe(false);
+    expect(location.hash).toBe("");
+    expect(document.querySelector("[data-stawi-admin]")).toBeNull();
+    act(() => h.close());
+    expect(() => h.unmount()).not.toThrow();
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("an inline console is not open after unmount", async () => {
+    let h!: MountHandle;
+    await act(async () => {
+      h = mount({ apiBaseUrl: API, runtime: setupWorld() });
+    });
+    expect(h.isOpen()).toBe(true);
+    act(() => h.unmount());
+    expect(h.isOpen()).toBe(false);
+    expect(() => h.unmount()).not.toThrow();
+  });
+
+  it("still delivers notices queued before unmount, in order", async () => {
+    history.replaceState(null, "", "/#stawi-admin");
+    const calls: boolean[] = [];
+    await act(async () => {
+      const h = mount({
+        apiBaseUrl: API,
+        runtime: setupWorld({ manifests: [tenancyManifest] }),
+        mode: "panel",
+        onOpenChange: (o) => calls.push(o),
+      });
+      h.unmount(); // before the mount-time notice's microtask
+    });
+    expect(calls).toEqual([true, false]);
+    expect(location.hash).toBe("");
+  });
+
   it("closes an open panel on unmount: a last false, and its hash goes", async () => {
     const onOpenChange = vi.fn();
     const h = await mountPanel({ onOpenChange });

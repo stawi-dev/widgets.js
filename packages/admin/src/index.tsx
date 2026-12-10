@@ -57,7 +57,11 @@ export interface MountHandle {
   open(section?: string): void;
   close(): void;
   isOpen(): boolean;
-  /** Removes the console; destroys the runtime only if the console made it. */
+  /**
+   * Removes the console; destroys the runtime only if the console made it.
+   * The handle is inert afterwards: `open()` and `close()` do nothing,
+   * `isOpen()` is false and calling `unmount()` again does nothing.
+   */
   unmount(): void;
 }
 
@@ -160,16 +164,21 @@ export function mount(options: MountOptions): MountHandle {
     : () => undefined;
 
   mounted = true;
+  // After unmount() the handle is inert: nothing opens, nothing is open,
+  // and a second unmount() does nothing.
+  let unmounted = false;
   return {
     version: ADMIN_VERSION,
     getAuthState: () => runtime.getState(),
-    open: (section) => isPanel && panel.open(section),
-    close: () => isPanel && panel.close(),
-    isOpen: () => !isPanel || panel.isOpen(),
+    open: (section) => !unmounted && isPanel && panel.open(section),
+    close: () => !unmounted && isPanel && panel.close(),
+    isOpen: () => !unmounted && (!isPanel || panel.isOpen()),
     unmount() {
+      if (unmounted) return;
       // An open panel closes first: the host hears a last `false` and our
       // hash leaves the URL.
       if (isPanel && panel.isOpen()) panel.close();
+      unmounted = true;
       unsubscribe();
       unwire();
       root.unmount();
