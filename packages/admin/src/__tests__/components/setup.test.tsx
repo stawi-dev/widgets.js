@@ -459,4 +459,42 @@ describe("field types, secrets and actions", () => {
     expect(await screen.findByText("Live")).toBeTruthy();
     expect(calls(runtime, "GoLive")).toHaveLength(1);
   });
+
+  it("reloads after a save that echoes no data, keeping id and version", async () => {
+    const runtime = demoWorld();
+    runtime.routes.SaveSettings = () => ({ success: true });
+    await openWizard(runtime, "Every field");
+    const title = (await screen.findByLabelText("Title")) as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    await waitFor(() => expect(calls(runtime, "GetSettings")).toHaveLength(2));
+    expect(
+      ((await screen.findByLabelText("Title")) as HTMLInputElement).value,
+    ).toBe("Hello");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(runtime, "SaveSettings")).toHaveLength(2));
+    expect(calls(runtime, "SaveSettings")[1]!.body).toMatchObject({
+      id: "s1",
+      version: 1,
+    });
+  });
+
+  it("clears a typed secret after a failed save", async () => {
+    const runtime = demoWorld();
+    runtime.routes.SaveSettings = () => {
+      throw new RpcFailure("unavailable", "down", 503);
+    };
+    await openWizard(runtime, "Every field");
+    const secret = (await screen.findByLabelText(
+      "Api key",
+    )) as HTMLInputElement;
+    fireEvent.change(secret, { target: { value: "sk_live_123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    expect((screen.getByLabelText("Api key") as HTMLInputElement).value).toBe(
+      "",
+    );
+  });
 });

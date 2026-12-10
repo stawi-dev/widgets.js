@@ -148,15 +148,16 @@ export function StepForm({
         values,
       });
       const res = await rpc.call(audiencePath, step.save.procedure, req);
-      const next = unwrapData(res);
-      if (Object.keys(next).length > 0) apply(next);
-      else {
-        // Nothing echoed back: clear secrets and refetch the stored state.
-        setValues((cur) => {
-          const out = { ...cur };
-          for (const f of fields) if (f.type === "SECRET") out[f.path] = "";
-          return out;
-        });
+      // Only a `data` object is the saved state; anything else (e.g.
+      // `{success: true}`) says nothing about it, so refetch.
+      const echoed = (res as { data?: unknown } | null)?.data;
+      if (
+        typeof echoed === "object" &&
+        echoed !== null &&
+        !Array.isArray(echoed)
+      ) {
+        apply(unwrapData(res));
+      } else {
         await reload();
       }
       setSaved(true);
@@ -170,6 +171,12 @@ export function StepForm({
         setGeneral(placed.general ?? null);
       } else setGeneral(friendlyError(e, t));
     } finally {
+      // A typed secret never outlives the attempt, whether it saved or not.
+      setValues((cur) => {
+        const out = { ...cur };
+        for (const f of fields) if (f.type === "SECRET") out[f.path] = "";
+        return out;
+      });
       setSaving(false);
     }
   }

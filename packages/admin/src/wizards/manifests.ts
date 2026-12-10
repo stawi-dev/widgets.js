@@ -27,7 +27,13 @@ export function parseManifests(
   const outdated: string[] = [];
   for (const item of raw) {
     if (!isObj(item) || typeof item.service !== "string") continue;
-    const version = Number(item.schemaVersion ?? 0);
+    const version = item.schemaVersion;
+    if (
+      typeof version !== "number" ||
+      !Number.isInteger(version) ||
+      version < 1
+    )
+      continue;
     if (version > SUPPORTED_SCHEMA_VERSION) {
       outdated.push(item.service);
       continue;

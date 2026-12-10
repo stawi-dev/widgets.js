@@ -61,6 +61,8 @@ export function toAdminError(err: unknown): AdminError {
       if (code) return adminError(code, message);
     }
   }
+  // A 409 is a conflict whatever the body says (a proxy may replace it).
+  if (/^API 409\b/.test(message)) return adminError("aborted", message);
   const code = raw && typeof raw.code === "string" ? raw.code : "unknown";
   return adminError(code, message);
 }

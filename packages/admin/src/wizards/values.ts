@@ -133,6 +133,12 @@ export function buildSaveRequest(input: SaveInput): Obj {
       setPath(req, field.path, value);
       continue;
     }
+    // A cleared allow-listed scalar was copied from the load above; send
+    // the cleared value instead of silently re-sending the old one.
+    if (allow && allow.includes(field.path)) {
+      req[field.path] = "";
+      continue;
+    }
     // A property map merges server-side: clearing a stored key means null.
     if (
       allow &&

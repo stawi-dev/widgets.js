@@ -150,6 +150,29 @@ describe("save request", () => {
     });
   });
 
+  it("sends an empty string for a cleared allow-listed scalar, not the old value", () => {
+    const req = buildSaveRequest({
+      procedure: UPDATE,
+      partitionId: "acme",
+      data: loaded,
+      fields: [f("name", "TEXT"), f("description", "TEXT")],
+      values: { name: "Acme", description: "  " },
+    });
+    expect(req.description).toBe("");
+    expect(req.name).toBe("Acme");
+  });
+
+  it("adds id and version to a generic save only when the load returned them", () => {
+    const req = buildSaveRequest({
+      procedure: "/x.v1.X/SaveThing",
+      partitionId: "acme",
+      data: { title: "old" },
+      fields: [f("title", "TEXT")],
+      values: { title: "new" },
+    });
+    expect(req).toEqual({ partitionId: "acme", title: "new" });
+  });
+
   it("falls back to the partition id when the load returned none", () => {
     const req = buildSaveRequest({
       procedure: UPDATE,
@@ -311,6 +334,18 @@ describe("parseManifests", () => {
     expect(manifests.map((m) => m.service)).toEqual(["service_tenancy"]);
   });
 
+  it("accepts only integer schema versions from 1 to the supported one", () => {
+    const at = (schemaVersion: unknown) =>
+      parseManifests([{ ...platform, schemaVersion }], { isOperator: true });
+    expect(at(1).manifests).toHaveLength(1);
+    for (const bad of [0, -1, 1.5, "1", undefined, null, Number.NaN]) {
+      const r = at(bad);
+      expect(r.manifests).toEqual([]);
+      expect(r.outdated).toEqual([]);
+    }
+    expect(at(2).outdated).toEqual(["service_checkout"]);
+  });
+
   it("drops services left with no wizards and malformed entries", () => {
     const onlyPlatform = { ...platform, wizards: [platform.wizards[0]] };
     expect(
@@ -353,6 +388,17 @@ describe("fieldErrorsFrom", () => {
     ];
     expect(fieldErrorsFrom(err, fields).fields).toEqual({
       name: "Value length must be at least 3 characters",
+    });
+  });
+
+  it("treats a manifest key as literal text, not a pattern", () => {
+    const odd = [f("limits.fee(kes)", "NUMBER"), f("limits.a+b", "NUMBER")];
+    const err = new AdminError(
+      "invalid_argument",
+      "invalid_argument: a+b must be positive",
+    );
+    expect(fieldErrorsFrom(err, odd).fields).toEqual({
+      "limits.a+b": "A+b must be positive",
     });
   });
 

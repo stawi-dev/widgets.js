@@ -120,28 +120,46 @@ no domain knowledge; it follows these rules:
 - **Load.** A response's `data` object (or the response itself) supplies the
   values, read at each field's dot path.
 - **Save.** For `UpdatePartition` the request is `id`, `name`, `description`
-  and `version` from the load, plus the step's fields. `properties.*` fields are
-  sent as a partial map, because tenancy merges properties and validates only
-  the keys sent. A cleared property that was stored is sent as `null`, which
-  removes it. Other procedures get the partition binding, `id` and `version`
-  from the load, and the step's fields.
+  and `version` from the load, plus the step's fields. A cleared `name` or
+  `description` is sent as `""`, not as the old value. `properties.*` fields
+  are sent as a partial map, because tenancy merges properties and validates
+  only the keys sent. A cleared property that was stored is sent as `null`,
+  which removes it. Other procedures get the partition binding, the step's
+  fields, and `id` and `version` when the load returned them.
+- **After a save.** If the response has a `data` object, that becomes the
+  form's state. Otherwise (e.g. `{"success": true}`) the step reloads.
 - **Conflicts.** An `aborted` answer shows "Someone else changed this; reload."
   with a Reload button.
 - **Errors.** `invalid_argument` errors are shown against the fields they name.
 - **Secrets.** `SECRET` fields are write-only. They are never prefilled, show
-  only Set or Not set, are sent only when typed, and are cleared after each save.
+  only Set or Not set, are sent only when typed, and are cleared after every
+  save attempt, successful or not.
 - **Schema versions.** A manifest with a `schemaVersion` newer than this build
   supports (`SUPPORTED_SCHEMA_VERSION`, 1) is not rendered; the console asks
   for an updated admin instead.
 - **Platform wizards.** `PLATFORM` wizards are shown only to platform
   operators.
-- **Re-authentication.** For an action or save marked `reauth`, the widget
-  currently shows only a confirmation dialog. Nothing yet requires a fresh
+- **Re-authentication: confirmation only; server-side re-auth not yet
+  enforced.** For an action or save marked `reauth`, the widget currently
+  shows only a confirmation dialog. Nothing yet requires a fresh
   login: no service checks how recently the caller signed in, and the widget
   does not ask the auth runtime for a new sign-in. Fresh-login enforcement is
   planned but not yet in place. It needs a server-side `auth_time` /
   `max_age` check in the services, plus a `max_age=300` re-login from the
   widget.
+
+### For manifest authors
+
+- A generic save request (any save procedure except tenancy's
+  `UpdatePartition`) must accept `partitionId`, and `id` and `version` when
+  the load returns them. Connect JSON rejects unknown fields, so a save
+  request type without them will fail.
+- Loads, checks and actions receive only `{partitionId}` (or `{id}` for
+  `/GetPartition` and `/UpdatePartition`), so their request types must accept
+  that key.
+- Return the saved state as `data` from a save to avoid a reload round trip.
+- `schemaVersion` must be an integer from 1 to the console's
+  `SUPPORTED_SCHEMA_VERSION`; anything else is not rendered.
 
 ## What the server enforces
 

@@ -64,7 +64,13 @@ export function fieldErrorsFrom(
     .replace(/^invalid partition properties:\s*/i, "");
   for (const field of fields) {
     const key = field.path.split(".").pop()!;
-    const at = text.search(new RegExp(`\\b${key}\\b`));
+    const literal = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Word boundaries only where the key itself starts/ends with a word char.
+    const at = text.search(
+      new RegExp(
+        `${/^\w/.test(key) ? "\\b" : ""}${literal}${/\w$/.test(key) ? "\\b" : ""}`,
+      ),
+    );
     if (at === -1) continue;
     const rest = text.slice(at + key.length).trim();
     out.fields[field.path] = `${humanise(key)} ${rest}`.trim();
