@@ -114,6 +114,13 @@ describe("Admin settings menu item", () => {
     expect(screen.queryByText("Admin Panel")).toBeNull();
   });
 
+  it("shows platform operators the external admin link", async () => {
+    setup({ roles: ["internal"], adminPanelUrl: "https://admin.example.com" });
+    const link = (await screen.findByText("Admin Panel")).closest("a")!;
+    expect(link.getAttribute("href")).toBe("https://admin.example.com");
+    expect(screen.queryByRole("button", { name: "Admin settings" })).toBeNull();
+  });
+
   it("speaks Swahili", async () => {
     setup({ roles: ["owner"], adminPanel: vi.fn(), locale: "sw" });
     expect(
