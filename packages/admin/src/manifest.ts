@@ -54,6 +54,12 @@ export interface AdminWizard {
   id: string;
   title: string;
   scope: WizardScope;
+  /**
+   * Settings panel section: `general`, `members`, `authentication`,
+   * `payments`, `notifications` or `other` (any case). Unset or unknown
+   * values fall back to the service's usual section, then `other`.
+   */
+  section?: string;
   /** Returns a ProbeResult. */
   check?: AdminRpc;
   steps?: AdminStep[];

@@ -51,6 +51,8 @@ export function optionsFromScript(
       script.getAttribute("data-tokens"),
     ),
     css: attr("css"),
+    mode: attr("mode") === "panel" ? "panel" : undefined,
+    openSelector: attr("open-selector"),
   };
 }
 

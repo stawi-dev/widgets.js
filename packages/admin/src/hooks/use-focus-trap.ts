@@ -16,6 +16,16 @@ function activeIn(node: Node): Element | null {
 }
 
 /**
+ * The element that really has focus, through every open shadow root: an
+ * opener inside another widget (say a profile menu) is found, not its host.
+ */
+function deepestActive(): HTMLElement | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el as HTMLElement | null;
+}
+
+/**
  * While `active`: focus moves into the container, Tab and Shift-Tab cycle
  * inside it, and focus returns to where it was when the trap ends.
  */
@@ -27,7 +37,7 @@ export function useFocusTrap(
     if (!active) return;
     const box = ref.current;
     if (!box) return;
-    const previous = activeIn(box) as HTMLElement | null;
+    const previous = deepestActive();
     const items = () =>
       Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         (el) => el.getAttribute("aria-hidden") !== "true",
@@ -37,7 +47,8 @@ export function useFocusTrap(
     if (!box.contains(activeIn(box))) initial?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      // A dialog nested inside this one already moved focus.
+      if (e.key !== "Tab" || e.defaultPrevented) return;
       const list = items();
       if (list.length === 0) {
         e.preventDefault();

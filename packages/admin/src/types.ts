@@ -1,5 +1,8 @@
 import type { AuthRuntime } from "@stawi/auth-runtime";
 import type { AdminWidgetThemedTokens } from "./themes/types.js";
+import type { AdminSection } from "./panel/sections.js";
+
+export type { AdminSection } from "./panel/sections.js";
 
 /** Views the console can show. */
 export type AdminView = "users" | "setup";
@@ -24,6 +27,17 @@ export interface AdminRootProps {
   /** BCP-47 locale; `en` and `sw` ship. */
   locale?: string;
   initialView?: AdminView;
+  /**
+   * `inline` (default): the console in the page. `panel`: a floating
+   * settings dialog; render it while open and close it from `onClose`.
+   */
+  mode?: "inline" | "panel";
+  /** Panel only: the open section; null shows the section list on phones. */
+  section?: AdminSection | null;
+  /** Panel only: the person picked a section, or went back (null). */
+  onSectionChange?: (section: AdminSection | null) => void;
+  /** Panel only: Escape, the backdrop or the close button. */
+  onClose?: () => void;
 }
 
 /** Options for `mount()` and the script-tag auto-mount. */
