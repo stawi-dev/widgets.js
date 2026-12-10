@@ -1,5 +1,6 @@
 {
   "auth.login": "تسجيل الدخول",
   "auth.signOut": "تسجيل الخروج",
-  "verify.title": "تأكيد جهة الاتصال"
+  "verify.title": "تأكيد جهة الاتصال",
+  "admin.settings": "إعدادات المشرف"
 }

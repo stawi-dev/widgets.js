@@ -1,14 +1,21 @@
 import { useRoles } from "../hooks/use-roles.js";
 import { useT } from "../hooks/use-t.js";
-import { ExternalLinkIcon } from "./Icons.js";
+import { ExternalLinkIcon, SettingsIcon } from "./Icons.js";
 
-const ADMIN_ROLES = ["owner", "admin"];
+/** Partition owners and admins, and platform operators (`internal`). */
+const ADMIN_ROLES = ["owner", "admin", "internal"];
 
 interface AdminPanelButtonProps {
-  adminPanelUrl: string;
+  /** Opens an external admin site in a new tab. */
+  adminPanelUrl?: string;
+  /** Opens the host's in-page admin settings; wins over the URL. */
+  onOpenAdminPanel?: () => void;
 }
 
-export function AdminPanelButton({ adminPanelUrl }: AdminPanelButtonProps) {
+export function AdminPanelButton({
+  adminPanelUrl,
+  onOpenAdminPanel,
+}: AdminPanelButtonProps) {
   const roles = useRoles();
   const t = useT();
 
@@ -17,15 +24,26 @@ export function AdminPanelButton({ adminPanelUrl }: AdminPanelButtonProps) {
 
   return (
     <div className="aiw-section">
-      <a
-        href={adminPanelUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="aiw-btn-admin"
-      >
-        <ExternalLinkIcon />
-        {t("admin.open")}
-      </a>
+      {onOpenAdminPanel ? (
+        <button
+          type="button"
+          className="aiw-btn-admin"
+          onClick={onOpenAdminPanel}
+        >
+          <SettingsIcon />
+          {t("admin.settings")}
+        </button>
+      ) : (
+        <a
+          href={adminPanelUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="aiw-btn-admin"
+        >
+          <ExternalLinkIcon />
+          {t("admin.open")}
+        </a>
+      )}
     </div>
   );
 }

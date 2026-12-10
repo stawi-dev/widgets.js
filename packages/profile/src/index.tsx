@@ -132,6 +132,7 @@ export function mount(options: MountOptions): MountHandle {
         logoutRedirectUri={options.logoutRedirectUri}
         theme={theme}
         adminPanelUrl={options.adminPanelUrl}
+        adminPanel={options.adminPanel}
         onLogout={options.onLogout}
         maxAvatarBytes={options.maxAvatarBytes}
         locale={options.locale}
