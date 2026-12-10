@@ -78,7 +78,11 @@ describe("admin shell", () => {
     expect(users.getAttribute("aria-current")).toBe("page");
     fireEvent.click(screen.getByRole("link", { name: "Setup" }));
     expect(
-      await screen.findByText(/Setup wizards will appear here/),
+      await screen.findByRole("heading", { name: "Setup", level: 3 }),
+    ).toBeTruthy();
+    // world() has no manifest route, so the checklist settles on its error.
+    expect(
+      await screen.findByText("We couldn't load the setup list."),
     ).toBeTruthy();
   });
 

@@ -41,6 +41,13 @@ describe("toAdminError", () => {
     expect(toAdminError(err).code).toBe("OFFLINE");
   });
 
+  it("treats any HTTP 409 as aborted, even without a Connect body", () => {
+    const err = Object.assign(new Error("API 409: <html>Conflict</html>"), {
+      code: "API_VALIDATION",
+    });
+    expect(toAdminError(err).code).toBe("aborted");
+  });
+
   it("recovers the Connect code embedded in the message", () => {
     const err = new Error(
       'API 403: {"code":"permission_denied","message":"x"}',

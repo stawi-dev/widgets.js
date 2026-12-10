@@ -81,6 +81,55 @@ describe("accessibility (axe)", () => {
     await screen.findByText(/No one has access yet/);
     expect(await violations(container)).toEqual([]);
     fireEvent.click(screen.getByRole("link", { name: "Setup" }));
+    await screen.findByText("We couldn't load the setup list.");
+    expect(await violations(container)).toEqual([]);
+  });
+});
+
+describe("accessibility (axe): setup", () => {
+  async function renderSetup() {
+    const { setupWorld, OPPORTUNITIES_MANIFEST } =
+      await import("../helpers/setup-world.js");
+    const tenancy = (await import("../fixtures/tenancy-manifest.json")).default;
+    return render(
+      <AdminRoot
+        runtime={setupWorld({ manifests: [tenancy, OPPORTUNITIES_MANIFEST] })}
+        apiBaseUrl={API}
+        initialView="setup"
+      />,
+    );
+  }
+
+  async function openStep(name?: RegExp) {
+    fireEvent.click(await screen.findByRole("button", { name: "Partition" }));
+    await screen.findByLabelText("Name");
+    if (name) fireEvent.click(screen.getByRole("button", { name }));
+  }
+
+  it("checklist", async () => {
+    const { container } = await renderSetup();
+    await screen.findByText("Needs setup");
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("wizard details step", async () => {
+    const { container } = await renderSetup();
+    await openStep();
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("branding step with validation errors", async () => {
+    const { container } = await renderSetup();
+    await openStep(/Branding/);
+    await screen.findByLabelText("Branding name");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("locale step with the ordered list", async () => {
+    const { container } = await renderSetup();
+    await openStep(/Locale and currencies/);
+    await screen.findByLabelText("Add to Currencies");
     expect(await violations(container)).toEqual([]);
   });
 });

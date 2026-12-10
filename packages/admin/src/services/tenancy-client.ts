@@ -54,6 +54,8 @@ export interface TenancyClient {
   listServiceNamespaces(): Promise<ServiceNamespace[]>;
   listPartitions(query?: string): Promise<Partition[]>;
   getPartition(id: string): Promise<Partition>;
+  /** Admin manifests (raw JSON) the caller may use on the partition. */
+  listAdminManifests(partitionId: string): Promise<unknown[]>;
 }
 
 export interface TenancyClientDeps {
@@ -165,6 +167,13 @@ export function createTenancyClient(deps: TenancyClientDeps): TenancyClient {
         query ? { query } : {},
       );
       return rows.map(toPartition);
+    },
+    async listAdminManifests(partitionId) {
+      const res = await rpc.unary<{ manifests?: unknown[] }>(
+        "ListAdminManifests",
+        { partitionId },
+      );
+      return Array.isArray(res.manifests) ? res.manifests : [];
     },
     async getPartition(id) {
       const res = await rpc.unary<{ data?: unknown }>("GetPartition", { id });
