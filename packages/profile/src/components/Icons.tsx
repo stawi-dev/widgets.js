@@ -85,6 +85,16 @@ export function SignOutIcon({ size = 18 }: { size?: number }) {
   );
 }
 
+export function SettingsIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </Svg>
+  );
+}
+
 export function ExternalLinkIcon({ size = 16 }: { size?: number }) {
   return (
     <Svg size={size}>

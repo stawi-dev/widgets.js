@@ -39,5 +39,6 @@
   "settings.language": "Langue",
   "settings.selectCountry": "Sélectionnez un pays",
   "settings.selectLanguage": "Sélectionnez une langue",
-  "tryAgain": "Réessayer"
+  "tryAgain": "Réessayer",
+  "admin.settings": "Paramètres d'administration"
 }

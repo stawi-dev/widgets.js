@@ -96,6 +96,12 @@ export interface ProfileWidgetProps {
   logoutRedirectUri?: string;
   theme?: "light" | "dark" | "auto";
   adminPanelUrl?: string;
+  /**
+   * Opens the host's in-page admin settings, e.g. `() => admin.open()` for
+   * a `@stawi/admin` panel. Shown as "Admin settings" to owners, admins and
+   * platform operators, in place of the `adminPanelUrl` link.
+   */
+  adminPanel?: () => void;
   onLogout?: () => void;
   /** Design tokens overriding theme defaults. Supports optional `dark` / `light` branches. */
   tokens?: ProfileWidgetThemedTokens;
