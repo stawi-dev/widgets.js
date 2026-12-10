@@ -37,7 +37,8 @@ export function useFocusTrap(
     if (!box.contains(activeIn(box))) initial?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      // A dialog nested inside this one already moved focus.
+      if (e.key !== "Tab" || e.defaultPrevented) return;
       const list = items();
       if (list.length === 0) {
         e.preventDefault();

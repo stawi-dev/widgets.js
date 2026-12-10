@@ -10,17 +10,28 @@ import type { AdminView } from "../types.js";
 import { Shell } from "./Shell.js";
 import { UsersView } from "./users/UsersView.js";
 import { SetupView } from "./setup/SetupView.js";
+import { SettingsPanel } from "../panel/SettingsPanel.js";
+import type { AdminSection } from "../panel/sections.js";
 
 interface ConsoleProps {
   requestedPartitionId?: string;
   initialView: AdminView;
+  /** Set in panel mode: the sectioned settings layout replaces the shell. */
+  panel?: {
+    section: AdminSection | null;
+    onSectionChange: (s: AdminSection | null) => void;
+  };
 }
 
 /**
  * Loads who the caller is, the role catalogue and (for operators) the
  * partition list, then picks the partition to administer.
  */
-export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
+export function Console({
+  requestedPartitionId,
+  initialView,
+  panel,
+}: ConsoleProps) {
   const { runtime, tenancy, t } = useAdmin();
   const [caller, setCaller] = useState<Caller | null>(null);
   const [namespaces, setNamespaces] = useState<ServiceNamespace[]>([]);
@@ -116,6 +127,22 @@ export function Console({ requestedPartitionId, initialView }: ConsoleProps) {
       <p role="alert" className="adm-error adm-pad">
         {t("auth.noPartition")}
       </p>
+    );
+  }
+
+  if (panel) {
+    return (
+      <SettingsPanel
+        caller={caller}
+        partitionId={partitionId}
+        partitionName={partitionName}
+        partitions={partitions}
+        partitionsFailed={partitionsFailed}
+        onPartitionChange={choose}
+        namespaces={namespaces}
+        section={panel.section}
+        onSectionChange={panel.onSectionChange}
+      />
     );
   }
 

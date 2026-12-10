@@ -7,7 +7,9 @@ import {
 import { AdminRoot } from "./components/AdminRoot.js";
 import { ShadowStyleProvider } from "./shadow-host.js";
 import { isRtl } from "./i18n/index.js";
-import type { AdminWidgetProps } from "./types.js";
+import type { AdminRootProps, AdminWidgetProps } from "./types.js";
+import { createPanelController, wirePanelOpeners } from "./panel/controller.js";
+import { PanelHost } from "./panel/PanelHost.js";
 
 // Injected by tsup `define`; "dev" when running from source.
 declare const __STAWI_ADMIN_VERSION__: string | undefined;
@@ -29,12 +31,25 @@ export interface MountOptions extends AdminWidgetProps {
    * in is not destroyed by `unmount()`: the host owns it.
    */
   runtime?: AuthRuntime;
+  /**
+   * Panel mode: clicking any element matching this selector opens the
+   * panel, at the section its `data-admin-section` names.
+   */
+  openSelector?: string;
 }
 
 export interface MountHandle {
   /** Build version of @stawi/admin. */
   readonly version: string;
   getAuthState(): AuthState;
+  /**
+   * Panel mode: opens the panel, at `section` when given (`general`,
+   * `members`, `authentication`, `payments`, `notifications`, `other`).
+   * The inline console is always open, so these do nothing there.
+   */
+  open(section?: string): void;
+  close(): void;
+  isOpen(): boolean;
   /** Removes the console; destroys the runtime only if the console made it. */
   unmount(): void;
 }
@@ -72,6 +87,19 @@ export function mount(options: MountOptions): MountHandle {
       scopes: [...ADMIN_SCOPES],
     });
 
+  const rootProps: AdminRootProps = {
+    runtime,
+    apiBaseUrl: options.apiBaseUrl,
+    tenancyApiBaseUrl: options.tenancyApiBaseUrl,
+    profileApiBaseUrl: options.profileApiBaseUrl,
+    partitionId: options.partitionId,
+    signInUrl: options.signInUrl,
+    locale: options.locale,
+    initialView: options.initialView,
+  };
+  const isPanel = options.mode === "panel";
+  const panel = createPanelController();
+
   const root: Root = createRoot(mountPoint);
   root.render(
     <ShadowStyleProvider
@@ -79,23 +107,25 @@ export function mount(options: MountOptions): MountHandle {
       tokens={options.tokens}
       css={options.css}
     >
-      <AdminRoot
-        runtime={runtime}
-        apiBaseUrl={options.apiBaseUrl}
-        tenancyApiBaseUrl={options.tenancyApiBaseUrl}
-        profileApiBaseUrl={options.profileApiBaseUrl}
-        partitionId={options.partitionId}
-        signInUrl={options.signInUrl}
-        locale={options.locale}
-        initialView={options.initialView}
-      />
+      {isPanel ? (
+        <PanelHost panel={panel} root={rootProps} />
+      ) : (
+        <AdminRoot {...rootProps} />
+      )}
     </ShadowStyleProvider>,
   );
+  const unwire = isPanel
+    ? wirePanelOpeners(panel, options.openSelector)
+    : () => undefined;
 
   return {
     version: ADMIN_VERSION,
     getAuthState: () => runtime.getState(),
+    open: (section) => isPanel && panel.open(section),
+    close: () => isPanel && panel.close(),
+    isOpen: () => !isPanel || panel.isOpen(),
     unmount() {
+      unwire();
       root.unmount();
       host.remove();
       if (ownsRuntime) runtime.destroy();
@@ -105,7 +135,13 @@ export function mount(options: MountOptions): MountHandle {
 
 export { AdminRoot } from "./components/AdminRoot.js";
 export { adminStyles } from "./styles.js";
-export type { AdminRootProps, AdminView, AdminWidgetProps } from "./types.js";
+export type {
+  AdminRootProps,
+  AdminSection,
+  AdminView,
+  AdminWidgetProps,
+} from "./types.js";
+export { sectionOf } from "./panel/sections.js";
 export type {
   AdminWidgetThemedTokens,
   AdminWidgetTokens,

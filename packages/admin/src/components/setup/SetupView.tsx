@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useAdmin } from "../../context.js";
 import type { Caller } from "../../caller.js";
 import type {
@@ -22,17 +22,24 @@ interface SetupViewProps {
 type Load = "loading" | "error" | "ready";
 const keyOf = (m: AdminManifest, w: AdminWizard) => `${m.service}/${w.id}`;
 
-/**
- * The onboarding checklist: every wizard the caller may use, grouped by
- * service, each with its live check state. Opens a wizard in place.
- */
-export function SetupView({ caller, partitionId }: SetupViewProps) {
+/** The caller's admin manifests and each wizard's live check state. */
+export interface SetupState {
+  load: Load;
+  manifests: AdminManifest[];
+  /** Services whose manifest needs a newer admin build. */
+  outdated: string[];
+  probes: Record<string, ProbeResult>;
+  check: (m: AdminManifest, w: AdminWizard) => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+/** Loads the manifests for a partition and runs every wizard's check. */
+export function useSetup(caller: Caller, partitionId: string): SetupState {
   const { tenancy, rpc, t } = useAdmin();
   const [load, setLoad] = useState<Load>("loading");
   const [manifests, setManifests] = useState<AdminManifest[]>([]);
   const [outdated, setOutdated] = useState<string[]>([]);
   const [probes, setProbes] = useState<Record<string, ProbeResult>>({});
-  const [open, setOpen] = useState<string | null>(null);
 
   const check = useCallback(
     async (m: AdminManifest, w: AdminWizard) => {
@@ -73,6 +80,63 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
     void refresh();
   }, [refresh]);
 
+  return { load, manifests, outdated, probes, check, refresh };
+}
+
+/**
+ * The onboarding checklist: every wizard the caller may use, grouped by
+ * service, each with its live check state. Opens a wizard in place.
+ */
+export function SetupView({ caller, partitionId }: SetupViewProps) {
+  const { t } = useAdmin();
+  const setup = useSetup(caller, partitionId);
+  return (
+    <SetupList
+      setup={setup}
+      partitionId={partitionId}
+      title={t("setup.title")}
+      lead={t("setup.lead")}
+      empty={t("setup.empty")}
+      showOutdated
+    />
+  );
+}
+
+interface SetupListProps {
+  setup: SetupState;
+  partitionId: string;
+  title: string;
+  lead?: string;
+  /** Shown when no wizard is left after `only`. */
+  empty: string;
+  /** Keeps only the wizards this returns true for. */
+  only?: (m: AdminManifest, w: AdminWizard) => boolean;
+  /** Lists services whose manifest needs a newer admin build. */
+  showOutdated?: boolean;
+}
+
+/** A checklist of wizards from `setup`; opens one in place. */
+export function SetupList({
+  setup,
+  partitionId,
+  title,
+  lead,
+  empty,
+  only,
+  showOutdated = false,
+}: SetupListProps) {
+  const { t } = useAdmin();
+  const { load, probes, check, refresh } = setup;
+  const outdated = showOutdated ? setup.outdated : [];
+  const [open, setOpen] = useState<string | null>(null);
+  const titleId = useId();
+  const manifests = setup.manifests
+    .map((m) => ({
+      ...m,
+      wizards: (m.wizards ?? []).filter((w) => !only || only(m, w)),
+    }))
+    .filter((m) => m.wizards.length > 0);
+
   const all = manifests.flatMap((m) =>
     (m.wizards ?? []).map((w) => ({ m, w })),
   );
@@ -97,20 +161,20 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
   return (
     <section
       className="adm-view"
-      aria-labelledby="adm-setup-title"
+      aria-labelledby={titleId}
       aria-busy={load === "loading"}
     >
       <header className="adm-view__head">
         <div>
-          <h3 id="adm-setup-title" className="adm-view__title">
-            {t("setup.title")}
+          <h3 id={titleId} className="adm-view__title">
+            {title}
             {load === "ready" && all.length > 0 && (
               <span className="adm-count">
                 {t("setup.progress", { done, total: all.length })}
               </span>
             )}
           </h3>
-          <p className="adm-view__lead">{t("setup.lead")}</p>
+          {lead && <p className="adm-view__lead">{lead}</p>}
         </div>
       </header>
 
@@ -118,7 +182,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
         <div
           className="adm-progress"
           role="progressbar"
-          aria-label={t("setup.title")}
+          aria-label={title}
           aria-valuemin={0}
           aria-valuemax={all.length}
           aria-valuenow={done}
@@ -153,7 +217,7 @@ export function SetupView({ caller, partitionId }: SetupViewProps) {
         </div>
       )}
       {load === "ready" && all.length === 0 && outdated.length === 0 && (
-        <p className="adm-empty">{t("setup.empty")}</p>
+        <p className="adm-empty">{empty}</p>
       )}
 
       {load === "ready" &&

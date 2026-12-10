@@ -8,6 +8,7 @@ import { createAdminRpc } from "../services/admin-rpc.js";
 import type { AdminRootProps } from "../types.js";
 import { SignIn } from "./SignIn.js";
 import { Console } from "./Console.js";
+import { PanelFrame } from "../panel/PanelFrame.js";
 
 function join(base: string, segment: string): string {
   return `${base.replace(/\/+$/, "")}/${segment}`;
@@ -57,11 +58,20 @@ export function AdminRoot(props: AdminRootProps) {
   );
 
   let body = null;
+  const panel = props.mode === "panel";
   if (authState === "authenticated" || authState === "refreshing") {
     body = (
       <Console
         requestedPartitionId={props.partitionId}
         initialView={props.initialView ?? "users"}
+        panel={
+          panel
+            ? {
+                section: props.section ?? null,
+                onSectionChange: props.onSectionChange ?? (() => undefined),
+              }
+            : undefined
+        }
       />
     );
   } else if (authState === "unauthenticated" || authState === "error") {
@@ -70,9 +80,21 @@ export function AdminRoot(props: AdminRootProps) {
 
   return (
     <AdminContext.Provider value={ctx}>
-      <div className="adm-root" lang={locale}>
-        {body}
-      </div>
+      {panel ? (
+        <div className="adm-root adm-root--panel" lang={locale}>
+          <PanelFrame onClose={props.onClose ?? (() => undefined)}>
+            {body ?? (
+              <div className="adm-loading" role="status">
+                {ctx.t("users.loading")}
+              </div>
+            )}
+          </PanelFrame>
+        </div>
+      ) : (
+        <div className="adm-root" lang={locale}>
+          {body}
+        </div>
+      )}
     </AdminContext.Provider>
   );
 }
