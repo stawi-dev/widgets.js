@@ -78,9 +78,6 @@ describe("accessibility (axe)", () => {
       await screen.findByRole("button", { name: "Remove Ann Owner" }),
     );
     const dialog = screen.getByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Remove access" }),
-    );
     await within(dialog).findByRole("group", { name: /Sign in again/ });
     expect(await violations(container)).toEqual([]);
   });

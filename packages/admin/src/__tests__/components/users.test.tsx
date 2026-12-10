@@ -392,78 +392,80 @@ describe("Users & roles", () => {
 
   describe("fresh login for owner changes", () => {
     const STALE = () => Math.floor(Date.now() / 1000) - 600;
-    const promptIn = (scope: HTMLElement) =>
-      within(scope).findByRole("group", { name: /Sign in again/ });
+    const gateIn = (scope: HTMLElement) =>
+      within(scope).findByRole("group", { name: "Sign in again to continue" });
 
-    it("asks for a fresh sign-in before granting Owner with an old login", async () => {
-      const runtime = world({ roles: ["owner"], authTime: STALE() });
+    async function openRoles(runtime: ReturnType<typeof world>, name: string) {
       renderAdmin(runtime);
       fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Change roles for Bob Member",
-        }),
+        await screen.findByRole("button", { name: `Change roles for ${name}` }),
       );
-      const dialog = screen.getByRole("dialog");
+      return screen.getByRole("dialog");
+    }
+
+    it("asks before the form once Owner is ticked, then keeps the choice", async () => {
+      const runtime = world({ roles: ["owner"], authTime: STALE() });
+      const dialog = await openRoles(runtime, "Bob Member");
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
+      const gate = await gateIn(dialog);
+      expect(within(dialog).queryByRole("checkbox")).toBeNull();
+      expect(
+        within(dialog).queryByRole("button", { name: "Save roles" }),
+      ).toBeNull();
+
+      fireEvent.click(
+        within(gate).getByRole("button", { name: "Sign in again" }),
+      );
+      const owner = (await within(dialog).findByRole("checkbox", {
+        name: /^Owner/,
+      })) as HTMLInputElement;
+      expect(owner.checked).toBe(true);
+      expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
+
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Save roles" }),
       );
-      const prompt = await promptIn(dialog);
-      expect(runtime.calls.some((c) => c.rpc === "SetAccessRoles")).toBe(false);
-      fireEvent.click(
-        within(prompt).getByRole("button", { name: "Sign in again" }),
-      );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
+      expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
       expect(
         runtime.calls.find((c) => c.rpc === "SetAccessRoles")!.body,
       ).toEqual({ accessId: "acc2", roles: ["owner", "member"] });
     });
 
-    it("asks before removing Owner, and Escape cancels only the prompt", async () => {
+    it("cancelling the prompt undoes the Owner change and keeps the dialog", async () => {
       const runtime = world({ roles: ["owner"], authTime: STALE() });
-      renderAdmin(runtime);
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Change roles for Ann Owner",
-        }),
-      );
-      const dialog = screen.getByRole("dialog");
-      fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Admin/ }));
+      const dialog = await openRoles(runtime, "Ann Owner");
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Save roles" }),
-      );
-      const prompt = await promptIn(dialog);
-      fireEvent.keyDown(prompt, { key: "Escape" });
-      await waitFor(() =>
-        expect(
-          within(dialog).queryByRole("group", { name: /Sign in/ }),
-        ).toBeNull(),
-      );
+      const gate = await gateIn(dialog);
+      fireEvent.click(within(gate).getByRole("button", { name: "Cancel" }));
+      const owner = (await within(dialog).findByRole("checkbox", {
+        name: /^Owner/,
+      })) as HTMLInputElement;
+      expect(owner.checked).toBe(true);
       expect(screen.getByRole("dialog")).toBe(dialog);
-      expect(runtime.calls.some((c) => c.rpc === "SetAccessRoles")).toBe(false);
+      expect(runtime.reauthenticate).not.toHaveBeenCalled();
+    });
+
+    it("Escape cancels only the prompt", async () => {
+      const runtime = world({ roles: ["owner"], authTime: STALE() });
+      const dialog = await openRoles(runtime, "Bob Member");
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
+      fireEvent.keyDown(await gateIn(dialog), { key: "Escape" });
       expect(
-        (
-          within(dialog).getByRole("button", {
-            name: "Save roles",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(false);
+        await within(dialog).findByRole("checkbox", { name: /^Owner/ }),
+      ).toBeTruthy();
+      expect(screen.getByRole("dialog")).toBe(dialog);
     });
 
     it("does not ask for a change that leaves Owner alone", async () => {
       const runtime = world({ authTime: STALE() });
-      renderAdmin(runtime);
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Change roles for Bob Member",
-        }),
-      );
-      const dialog = screen.getByRole("dialog");
+      const dialog = await openRoles(runtime, "Bob Member");
       fireEvent.click(
         within(dialog).getByRole("checkbox", { name: /^Moderator/ }),
       );
+      expect(
+        within(dialog).queryByRole("group", { name: /Sign in/ }),
+      ).toBeNull();
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Save roles" }),
       );
@@ -471,7 +473,31 @@ describe("Users & roles", () => {
       expect(runtime.reauthenticate).not.toHaveBeenCalled();
     });
 
-    it("asks before inviting an owner", async () => {
+    it("still asks at submit when the login went stale after the form showed", async () => {
+      const runtime = world({ roles: ["owner"] });
+      const dialog = await openRoles(runtime, "Bob Member");
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
+      await waitFor(() => expect(runtime.getLoginAge).toHaveBeenCalled());
+      expect(
+        within(dialog).queryByRole("group", { name: /Sign in/ }),
+      ).toBeNull();
+      vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save roles" }),
+      );
+      const prompt = await within(dialog).findByRole("group", {
+        name: "Sign in again to change owner access",
+      });
+      fireEvent.click(
+        within(prompt).getByRole("button", { name: "Sign in again" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(
+        runtime.calls.filter((c) => c.rpc === "SetAccessRoles"),
+      ).toHaveLength(1);
+    });
+
+    it("asks once Owner is ticked in an invite, keeping the typed contact", async () => {
       const runtime = world({ roles: ["owner"], authTime: STALE() });
       renderAdmin(runtime);
       fireEvent.click(
@@ -482,20 +508,45 @@ describe("Users & roles", () => {
         target: { value: "cara@acme.co" },
       });
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Owner/ }));
+      const gate = await gateIn(dialog);
+      expect(
+        within(dialog).queryByRole("textbox", {
+          name: "Email or phone number",
+        }),
+      ).toBeNull();
+      fireEvent.click(
+        within(gate).getByRole("button", { name: "Sign in again" }),
+      );
+      const contact = (await within(dialog).findByLabelText(
+        "Email or phone number",
+      )) as HTMLInputElement;
+      expect(contact.value).toBe("cara@acme.co");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Send invite" }),
-      );
-      const prompt = await promptIn(dialog);
-      expect(runtime.calls.some((c) => c.rpc === "InviteMember")).toBe(false);
-      fireEvent.click(
-        within(prompt).getByRole("button", { name: "Sign in again" }),
       );
       await waitFor(() =>
         expect(runtime.calls.some((c) => c.rpc === "InviteMember")).toBe(true),
       );
+      expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
     });
 
-    it("asks before removing an owner but not a member", async () => {
+    it("asks when opening removal of an owner, and Cancel closes it", async () => {
+      const runtime = world({ roles: ["owner"], authTime: STALE() });
+      renderAdmin(runtime);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Remove Ann Owner" }),
+      );
+      const dialog = screen.getByRole("dialog");
+      const gate = await gateIn(dialog);
+      expect(
+        within(dialog).queryByRole("button", { name: "Remove access" }),
+      ).toBeNull();
+      fireEvent.click(within(gate).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(runtime.calls.some((c) => c.rpc === "RemoveAccess")).toBe(false);
+    });
+
+    it("does not ask when removing a member who is not an owner", async () => {
       const runtime = world({ roles: ["owner"], authTime: STALE() });
       renderAdmin(runtime);
       fireEvent.click(
@@ -508,23 +559,6 @@ describe("Users & roles", () => {
       );
       await waitFor(() => expect(screen.queryByText("Bob Member")).toBeNull());
       expect(runtime.reauthenticate).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole("button", { name: "Remove Ann Owner" }));
-      const dialog = screen.getByRole("dialog");
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Remove access" }),
-      );
-      const prompt = await promptIn(dialog);
-      fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
-      await waitFor(() =>
-        expect(
-          within(dialog).queryByRole("group", { name: /Sign in/ }),
-        ).toBeNull(),
-      );
-      expect(
-        runtime.calls.filter((c) => c.rpc === "RemoveAccess"),
-      ).toHaveLength(1);
-      expect(within(dialog).queryByRole("alert")).toBeNull();
     });
   });
 

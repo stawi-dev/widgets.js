@@ -8,9 +8,6 @@ import {
 } from "../../services/fresh-login.js";
 import { adminError, AdminError } from "../../services/errors.js";
 
-const NOW_MS = 1_800_000_000_000;
-const NOW = NOW_MS / 1000;
-
 /** What the auth runtime throws for a Connect error answered with HTTP 401. */
 function freshLoginRejection(): Error {
   const err = new Error(
@@ -20,13 +17,20 @@ function freshLoginRejection(): Error {
   return err;
 }
 
-function runtimeWith(authTime?: number, claims: Record<string, unknown> = {}) {
-  let current = authTime;
+/**
+ * A runtime whose login is `age` seconds old (server clock). `afterClaims`
+ * is the age once `getClaims()` has fetched an access token.
+ */
+function runtimeWith(age?: number, afterClaims: number | undefined = age) {
+  let current = age;
   return {
-    getAuthTime: vi.fn(() => current),
-    getClaims: vi.fn(async () => claims),
+    getLoginAge: vi.fn(() => current),
+    getClaims: vi.fn(async () => {
+      current = afterClaims;
+      return {};
+    }),
     reauthenticate: vi.fn(async () => {
-      current = NOW;
+      current = 0;
     }),
   };
 }
@@ -67,35 +71,45 @@ describe("isFreshLoginRequired", () => {
 
 describe("hasFreshLogin", () => {
   it("is true within five minutes of the last login", async () => {
-    expect(await hasFreshLogin(runtimeWith(NOW - 299), NOW_MS)).toBe(true);
-    expect(
-      await hasFreshLogin(runtimeWith(NOW - FRESH_LOGIN_MAX_AGE), NOW_MS),
-    ).toBe(true);
+    expect(await hasFreshLogin(runtimeWith(299))).toBe(true);
+    expect(await hasFreshLogin(runtimeWith(FRESH_LOGIN_MAX_AGE))).toBe(true);
   });
 
   it("is false after five minutes", async () => {
-    expect(await hasFreshLogin(runtimeWith(NOW - 301), NOW_MS)).toBe(false);
+    expect(await hasFreshLogin(runtimeWith(301))).toBe(false);
   });
 
-  it("is false without an auth_time anywhere", async () => {
-    expect(await hasFreshLogin(runtimeWith(undefined), NOW_MS)).toBe(false);
+  it("uses the runtime's server-clock age, whatever the device clock says", async () => {
+    // A device clock 10 minutes fast would put auth_time 10 minutes ago;
+    // the runtime's age (iat - auth_time + time since arrival) is 10 s.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 600_000 });
+    try {
+      expect(await hasFreshLogin(runtimeWith(10))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("falls back to the token claims when the runtime holds no token yet", async () => {
-    const rt = runtimeWith(undefined, { auth_time: NOW - 10 });
-    expect(await hasFreshLogin(rt, NOW_MS)).toBe(true);
+  it("is false when the login age is unknown", async () => {
+    expect(await hasFreshLogin(runtimeWith(undefined))).toBe(false);
+  });
+
+  it("fetches a token when the runtime holds none yet", async () => {
+    const rt = runtimeWith(undefined, 10);
+    expect(await hasFreshLogin(rt)).toBe(true);
     expect(rt.getClaims).toHaveBeenCalled();
   });
 
-  it("ignores a non-numeric auth_time claim", async () => {
-    const rt = runtimeWith(undefined, { auth_time: String(NOW) });
-    expect(await hasFreshLogin(rt, NOW_MS)).toBe(false);
+  it("does not fetch a token it already holds", async () => {
+    const rt = runtimeWith(10);
+    await hasFreshLogin(rt);
+    expect(rt.getClaims).not.toHaveBeenCalled();
   });
 
-  it("is false when the claims cannot be read", async () => {
+  it("is false when no token can be fetched", async () => {
     const rt = runtimeWith(undefined);
     rt.getClaims.mockRejectedValue(new Error("not signed in"));
-    expect(await hasFreshLogin(rt, NOW_MS)).toBe(false);
+    expect(await hasFreshLogin(rt)).toBe(false);
   });
 });
 
@@ -110,11 +124,11 @@ describe("runWithFreshLogin", () => {
   });
 
   it("runs a sensitive call straight away when the login is fresh", async () => {
-    const runtime = runtimeWith(NOW - 30);
+    const runtime = runtimeWith(30);
     const ask = vi.fn();
     const call = vi.fn().mockResolvedValue("ok");
     await expect(
-      runWithFreshLogin({ runtime, ask, now: () => NOW_MS }, call, {
+      runWithFreshLogin({ runtime, ask }, call, {
         sensitive: true,
       }),
     ).resolves.toBe("ok");
@@ -122,7 +136,7 @@ describe("runWithFreshLogin", () => {
   });
 
   it("signs in again before a sensitive call when the login is stale", async () => {
-    const runtime = runtimeWith(NOW - 600);
+    const runtime = runtimeWith(600);
     const order: string[] = [];
     const ask = vi.fn(async () => {
       order.push("ask");
@@ -135,7 +149,7 @@ describe("runWithFreshLogin", () => {
       return "ok";
     });
     await expect(
-      runWithFreshLogin({ runtime, ask, now: () => NOW_MS }, call, {
+      runWithFreshLogin({ runtime, ask }, call, {
         sensitive: true,
       }),
     ).resolves.toBe("ok");
@@ -156,7 +170,7 @@ describe("runWithFreshLogin", () => {
   });
 
   it("signs in again and retries once after a fresh-login rejection", async () => {
-    const runtime = runtimeWith(NOW - 30);
+    const runtime = runtimeWith(30);
     const ask = vi.fn().mockResolvedValue(undefined);
     const call = vi
       .fn()
@@ -169,7 +183,7 @@ describe("runWithFreshLogin", () => {
   });
 
   it("retries only once", async () => {
-    const runtime = runtimeWith(NOW - 30);
+    const runtime = runtimeWith(30);
     const ask = vi.fn().mockResolvedValue(undefined);
     const call = vi.fn().mockRejectedValue(freshLoginRejection());
     const err = await runWithFreshLogin({ runtime, ask }, call).catch(
@@ -193,7 +207,7 @@ describe("runWithFreshLogin", () => {
   });
 
   it("passes other failures through untouched", async () => {
-    const runtime = runtimeWith(NOW - 30);
+    const runtime = runtimeWith(30);
     const ask = vi.fn();
     const boom = adminError("failed_precondition", "no");
     const call = vi.fn().mockRejectedValue(boom);
@@ -203,7 +217,7 @@ describe("runWithFreshLogin", () => {
   });
 
   it("surfaces a failed sign-in without retrying", async () => {
-    const runtime = runtimeWith(NOW - 30);
+    const runtime = runtimeWith(30);
     runtime.reauthenticate.mockRejectedValue(new Error("popup closed"));
     const ask = vi.fn().mockResolvedValue(undefined);
     const call = vi.fn().mockRejectedValue(freshLoginRejection());

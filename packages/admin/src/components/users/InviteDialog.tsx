@@ -2,7 +2,10 @@ import { useId, useState, type FormEvent } from "react";
 import { useAdmin } from "../../context.js";
 import { friendlyError } from "../../services/friendly.js";
 import { isFreshLoginCancelled } from "../../services/fresh-login.js";
-import { useFreshLogin } from "../../hooks/use-fresh-login.js";
+import {
+  useFreshLogin,
+  useFreshLoginGate,
+} from "../../hooks/use-fresh-login.js";
 import { OWNER_ROLE } from "../../roles.js";
 import type { ServiceNamespace } from "../../services/tenancy-client.js";
 import { Dialog } from "../Dialog.js";
@@ -48,6 +51,12 @@ export function InviteDialog(props: InviteDialogProps) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Inviting an owner needs a fresh sign-in before the invite is sent;
+  // cancelling unticks Owner. The typed contact lives here, not in the form.
+  const gate = useFreshLoginGate(selected.has(OWNER_ROLE), () =>
+    toggle(OWNER_ROLE),
+  );
 
   function toggle(role: string) {
     setSelected((s) => {
@@ -157,70 +166,78 @@ export function InviteDialog(props: InviteDialogProps) {
           </div>
         </div>
       ) : (
-        <form noValidate onSubmit={(e) => void submit(e)} className="adm-form">
-          <div className="adm-field">
-            <label htmlFor={inputId} className="adm-label">
-              {t("invite.contact")}
-            </label>
-            <input
-              id={inputId}
-              className="adm-input"
-              type="text"
-              inputMode="email"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              data-autofocus
-              value={contact}
-              aria-invalid={contactError ? true : undefined}
-              aria-describedby={contactError ? `${hintId} ${errId}` : hintId}
-              onChange={(e) => {
-                setContact(e.target.value);
-                setContactError(null);
-              }}
+        <>
+          {gate.prompt}
+          <form
+            noValidate
+            onSubmit={(e) => void submit(e)}
+            className="adm-form"
+            hidden={gate.state === "prompt"}
+          >
+            <div className="adm-field">
+              <label htmlFor={inputId} className="adm-label">
+                {t("invite.contact")}
+              </label>
+              <input
+                id={inputId}
+                className="adm-input"
+                type="text"
+                inputMode="email"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-autofocus
+                value={contact}
+                aria-invalid={contactError ? true : undefined}
+                aria-describedby={contactError ? `${hintId} ${errId}` : hintId}
+                onChange={(e) => {
+                  setContact(e.target.value);
+                  setContactError(null);
+                }}
+              />
+              <p id={hintId} className="adm-hint">
+                {t("invite.contactHint")}
+              </p>
+              {contactError && (
+                <p id={errId} className="adm-field-error">
+                  {contactError}
+                </p>
+              )}
+            </div>
+            <RoleChecklist
+              roles={props.roles}
+              selected={selected}
+              onToggle={toggle}
+              namespaces={props.namespaces}
+              ownerLocked={props.ownerLocked}
+              error={rolesError}
+              disabled={busy}
             />
-            <p id={hintId} className="adm-hint">
-              {t("invite.contactHint")}
-            </p>
-            {contactError && (
-              <p id={errId} className="adm-field-error">
-                {contactError}
+            {fresh.prompt}
+            {serverError && (
+              <p role="alert" className="adm-error">
+                {serverError}
               </p>
             )}
-          </div>
-          <RoleChecklist
-            roles={props.roles}
-            selected={selected}
-            onToggle={toggle}
-            namespaces={props.namespaces}
-            ownerLocked={props.ownerLocked}
-            error={rolesError}
-            disabled={busy}
-          />
-          {fresh.prompt}
-          {serverError && (
-            <p role="alert" className="adm-error">
-              {serverError}
-            </p>
-          )}
-          <div className="adm-actions">
-            <span className="adm-actions__spacer" />
-            <button
-              type="button"
-              className="adm-btn adm-btn--ghost"
-              onClick={props.onClose}
-            >
-              {t("common.cancel")}
-            </button>
-            <button
-              type="submit"
-              className="adm-btn adm-btn--primary"
-              disabled={busy}
-            >
-              {busy ? t("invite.sending") : t("invite.send")}
-            </button>
-          </div>
-        </form>
+            <div className="adm-actions">
+              <span className="adm-actions__spacer" />
+              <button
+                type="button"
+                className="adm-btn adm-btn--ghost"
+                onClick={props.onClose}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="submit"
+                className="adm-btn adm-btn--primary"
+                disabled={busy}
+              >
+                {busy ? t("invite.sending") : t("invite.send")}
+              </button>
+            </div>
+          </form>
+        </>
       )}
     </Dialog>
   );

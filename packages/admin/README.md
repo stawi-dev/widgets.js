@@ -141,24 +141,28 @@ no domain knowledge; it follows these rules:
   operators.
 - **Re-authentication (fresh login).** Sensitive calls need a sign-in from
   the last 5 minutes, which the services check against the token's
-  `auth_time`:
-  - Before an action or save marked `reauth`, and before granting or removing
-    the Owner role (role changes, invites with Owner, removing an owner), the
-    widget reads `runtime.getAuthTime()` (falling back to the token claims).
-    If the login is older than 300 s or its time is unknown, an inline
-    "Sign in again" prompt appears; agreeing calls
-    `runtime.reauthenticate({ maxAge: 300 })`. Cancel sends nothing.
-  - Any write the server rejects with `unauthenticated` and a message starting
-    "fresh login required" shows the same prompt, signs in again and retries
-    the call once. A second rejection is shown as an error, with no further
-    sign-in.
-  - The auth runtime signs in by full-page redirect: the browser comes back
-    to the host page signed in, and the user opens the action and runs it
-    again (the console starts from its first view and typed values are not
-    kept). A runtime whose `reauthenticate()` resolves in place gets the call
-    sent automatically.
+  `auth_time`. The login's age comes from `runtime.getLoginAge()`, measured
+  on the server's clock, so a wrong device clock neither loops the prompt
+  nor lets an old login through.
+  - **Before the form.** The auth runtime signs in by full-page redirect,
+    which loses whatever is on screen, so the widget asks first: a step with
+    a `SECRET` field or a save or action marked `reauth` shows "Sign in again
+    to continue" in place of its form (and does not load) until the login is
+    fresh. In Users & roles the same prompt replaces the form as soon as an
+    Owner change is ticked (granting or removing Owner, inviting an owner;
+    Cancel puts the box back), and when removing an owner.
+  - **At submit (safety net).** A `reauth` action or save, a save carrying a
+    typed secret, and an Owner change are checked again when sent, in case
+    the login aged while the form was open. One prompt is open at a time; a
+    newer one declines the older.
+  - **Server refusal.** Any write the server rejects with `unauthenticated`
+    and a message starting "fresh login required" shows the prompt, signs in
+    again and retries the call once. A second rejection is shown as an error.
+  - After the redirect the browser returns to the host page signed in; the
+    console starts from its first view and the user reopens the step. A
+    runtime whose `reauthenticate()` resolves in place continues directly.
   - The host's auth runtime must be `@stawi/auth-runtime` with
-    `reauthenticate()` and `getAuthTime()`.
+    `reauthenticate()` and `getLoginAge()`.
 
 ### For manifest authors
 

@@ -233,6 +233,9 @@ const RULES = `
 }
 .adm-icon-btn:hover { color: var(--aiw-text); background: var(--aiw-muted); }
 
+/* Component display rules must not override the hidden attribute. */
+[hidden] { display: none !important; }
+
 .adm-form { display: flex; flex-direction: column; gap: 18px; }
 .adm-field { display: flex; flex-direction: column; gap: 6px; }
 .adm-label { font-size: 13px; font-weight: 600; }

@@ -125,5 +125,6 @@
   "reauth.roles": "change owner access",
   "reauth.invite": "invite an owner",
   "reauth.remove": "remove an owner",
-  "errors.freshLogin": "This needs a recent sign-in. Sign in again, then try once more."
+  "errors.freshLogin": "This needs a recent sign-in. Sign in again, then try once more.",
+  "reauth.continueTitle": "Sign in again to continue"
 }

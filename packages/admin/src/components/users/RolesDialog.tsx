@@ -2,7 +2,10 @@ import { useState, type FormEvent } from "react";
 import { useAdmin } from "../../context.js";
 import { friendlyError } from "../../services/friendly.js";
 import { isFreshLoginCancelled } from "../../services/fresh-login.js";
-import { useFreshLogin } from "../../hooks/use-fresh-login.js";
+import {
+  useFreshLogin,
+  useFreshLoginGate,
+} from "../../hooks/use-fresh-login.js";
 import { OWNER_ROLE } from "../../roles.js";
 import type {
   Access,
@@ -34,6 +37,13 @@ export function RolesDialog(props: RolesDialogProps) {
     ...props.access.roles.filter((r) => !props.roles.includes(r)),
   ];
 
+  const hadOwner = props.access.roles.includes(OWNER_ROLE);
+  // Changing Owner needs a fresh sign-in before the change is made, not at
+  // Save; cancelling puts the Owner box back.
+  const gate = useFreshLoginGate(selected.has(OWNER_ROLE) !== hadOwner, () =>
+    toggle(OWNER_ROLE),
+  );
+
   function toggle(role: string) {
     setSelected((s) => {
       const next = new Set(s);
@@ -54,8 +64,7 @@ export function RolesDialog(props: RolesDialogProps) {
     setBusy(true);
     try {
       const chosen = orderRoles(selected, props.roles);
-      const ownerChanged =
-        props.access.roles.includes(OWNER_ROLE) !== chosen.includes(OWNER_ROLE);
+      const ownerChanged = hadOwner !== chosen.includes(OWNER_ROLE);
       const updated = await fresh.run(
         t("reauth.roles"),
         () => tenancy.setAccessRoles(props.access.id, chosen),
@@ -80,7 +89,13 @@ export function RolesDialog(props: RolesDialogProps) {
       title={t("rolesDialog.title", { name: props.name })}
       onClose={props.onClose}
     >
-      <form noValidate onSubmit={(e) => void save(e)} className="adm-form">
+      {gate.prompt}
+      <form
+        noValidate
+        onSubmit={(e) => void save(e)}
+        className="adm-form"
+        hidden={gate.state === "prompt"}
+      >
         <RoleChecklist
           roles={options}
           selected={selected}

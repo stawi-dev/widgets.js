@@ -4,7 +4,10 @@ import type { AdminRpc as ManifestRpc, AdminStep } from "../../manifest.js";
 import { humanise } from "../../roles.js";
 import { toAdminError } from "../../services/errors.js";
 import { isFreshLoginCancelled } from "../../services/fresh-login.js";
-import { useFreshLogin } from "../../hooks/use-fresh-login.js";
+import {
+  useFreshLogin,
+  useFreshLoginGate,
+} from "../../hooks/use-fresh-login.js";
 import { friendlyError } from "../../services/friendly.js";
 import { bindingRequest } from "../../wizards/binding.js";
 import { fieldErrorsFrom } from "../../wizards/field-errors.js";
@@ -49,6 +52,10 @@ function rpcLabel(rpc: ManifestRpc): string {
   );
 }
 
+function isTyped(v: FieldValue | undefined): boolean {
+  return typeof v === "string" && v.trim() !== "";
+}
+
 /** "Go live" → "go live", for the sign-in prompt's title. */
 function asPhrase(label: string): string {
   return label.charAt(0).toLowerCase() + label.slice(1);
@@ -66,7 +73,35 @@ function actionMessage(res: unknown, fallback: string): string {
  * control per field, validates with the manifest's rules, saves, and runs
  * the step's actions. Secrets are write-only and cleared after each save.
  */
-export function StepForm({
+/** True when the step holds a secret or a save or action marked `reauth`. */
+export function isSensitiveStep(step: AdminStep): boolean {
+  return (
+    (step.fields ?? []).some((f) => f.type === "SECRET") ||
+    step.save?.reauth === true ||
+    (step.actions ?? []).some((a) => a.reauth === true)
+  );
+}
+
+/**
+ * A sensitive step asks for a fresh sign-in before it loads or shows its
+ * form, so the redirect sign-in never discards typed values.
+ */
+export function StepForm(props: StepFormProps) {
+  const { t } = useAdmin();
+  const gate = useFreshLoginGate(isSensitiveStep(props.step));
+  if (gate.state === "prompt") return <>{gate.prompt}</>;
+  if (gate.state === "checking") {
+    return (
+      <div className="adm-skeleton" role="status">
+        <span className="adm-sr">{t("step.loading")}</span>
+        <span className="adm-skeleton__row" aria-hidden="true" />
+      </div>
+    );
+  }
+  return <StepFormBody {...props} />;
+}
+
+function StepFormBody({
   step,
   audiencePath,
   partitionId,
@@ -132,12 +167,18 @@ export function StepForm({
     });
   }
 
-  /** Calls `target`, signing in again first when it is marked `reauth`. */
+  /**
+   * Calls `target`, signing in again first when it is marked `reauth`, or
+   * when it is the save and carries a typed secret.
+   */
   function send(target: ManifestRpc, body: unknown) {
+    const carriesSecret =
+      target === step.save &&
+      fields.some((f) => f.type === "SECRET" && isTyped(values[f.path]));
     return fresh.run(
       asPhrase(rpcLabel(target)),
       () => rpc.call(audiencePath, target.procedure, body),
-      { sensitive: target.reauth === true },
+      { sensitive: target.reauth === true || carriesSecret },
     );
   }
 

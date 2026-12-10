@@ -9,7 +9,7 @@ const FRESH_LOGIN_MESSAGE = "fresh login required";
 /** Code of the error raised when the user declines to sign in again. */
 export const CANCELLED = "cancelled";
 
-type AuthTimeSource = Pick<AuthRuntime, "getAuthTime" | "getClaims">;
+type AuthTimeSource = Pick<AuthRuntime, "getLoginAge" | "getClaims">;
 
 /**
  * True for the services' answer to a sensitive call made with an old login:
@@ -37,24 +37,22 @@ export function isFreshLoginCancelled(err: unknown): boolean {
 
 /**
  * Whether the user signed in within the last `FRESH_LOGIN_MAX_AGE` seconds,
- * by the access token's `auth_time`. After a page load the runtime may not
- * hold an access token yet, so the claims are read (which fetches one).
+ * by the runtime's login age, which is measured on the server's clock so a
+ * device clock that is off neither loops the prompt nor admits an old
+ * login. After a page load the runtime holds no access token yet, so the
+ * claims are read first (which fetches one).
  */
-export async function hasFreshLogin(
-  runtime: AuthTimeSource,
-  nowMs: number = Date.now(),
-): Promise<boolean> {
-  let authTime = runtime.getAuthTime();
-  if (authTime === undefined) {
+export async function hasFreshLogin(runtime: AuthTimeSource): Promise<boolean> {
+  let age = runtime.getLoginAge();
+  if (age === undefined) {
     try {
-      const claim = (await runtime.getClaims()).auth_time;
-      if (typeof claim === "number" && Number.isFinite(claim)) authTime = claim;
+      await runtime.getClaims();
     } catch {
       return false;
     }
+    age = runtime.getLoginAge();
   }
-  if (authTime === undefined) return false;
-  return nowMs / 1000 - authTime <= FRESH_LOGIN_MAX_AGE;
+  return age !== undefined && age <= FRESH_LOGIN_MAX_AGE;
 }
 
 export interface FreshLoginDeps {
@@ -64,7 +62,6 @@ export interface FreshLoginDeps {
    * an `AdminError` coded `cancelled` when they decline.
    */
   ask: () => Promise<void>;
-  now?: () => number;
 }
 
 async function signInAgain(deps: FreshLoginDeps): Promise<void> {
@@ -88,10 +85,7 @@ export async function runWithFreshLogin<T>(
   opts: { sensitive?: boolean } = {},
 ): Promise<T> {
   let signedIn = false;
-  if (
-    opts.sensitive &&
-    !(await hasFreshLogin(deps.runtime, (deps.now ?? Date.now)()))
-  ) {
+  if (opts.sensitive && !(await hasFreshLogin(deps.runtime))) {
     await signInAgain(deps);
     signedIn = true;
   }

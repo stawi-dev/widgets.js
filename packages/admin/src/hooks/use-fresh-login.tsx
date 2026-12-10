@@ -8,7 +8,13 @@ import {
 } from "react";
 import { useAdmin } from "../context.js";
 import { adminError } from "../services/errors.js";
-import { CANCELLED, runWithFreshLogin } from "../services/fresh-login.js";
+import {
+  CANCELLED,
+  FRESH_LOGIN_MAX_AGE,
+  hasFreshLogin,
+  runWithFreshLogin,
+} from "../services/fresh-login.js";
+import { friendlyError } from "../services/friendly.js";
 
 interface Pending {
   action: string;
@@ -61,6 +67,10 @@ export function useFreshLogin(): FreshLogin {
                 agree: settle(resolve),
                 decline: settle(() => reject(adminError(CANCELLED))),
               };
+              // One prompt at a time: an earlier one still open is declined,
+              // so its caller settles instead of waiting forever.
+              pendingRef.current?.decline();
+              pendingRef.current = entry;
               setPending(entry);
             }),
         },
@@ -84,13 +94,99 @@ export function useFreshLogin(): FreshLogin {
   return { run, prompt };
 }
 
+export type GateState = "open" | "checking" | "prompt";
+
+export interface FreshLoginGate {
+  /**
+   * `open`: show the form. `checking`: the login age is being read.
+   * `prompt`: show `prompt` in place of the form.
+   */
+  state: GateState;
+  prompt: ReactNode;
+}
+
+/**
+ * Asks for a fresh sign-in before a sensitive form is shown, so a redirect
+ * sign-in never throws away what the user typed. While `required` and the
+ * login is older than five minutes (or of unknown age), `state` is
+ * `prompt`. Once the login is fresh the gate stays open for this mount; the
+ * submit-time check in `useFreshLogin` covers a login that ages meanwhile.
+ * `onCancel`, when given, adds a Cancel button (and Escape).
+ */
+export function useFreshLoginGate(
+  required: boolean,
+  onCancel?: () => void,
+): FreshLoginGate {
+  const { runtime, t } = useAdmin();
+  const [fresh, setFresh] = useState(false);
+  const [checked, setChecked] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!required || fresh) return;
+    let live = true;
+    setChecked(null);
+    void hasFreshLogin(runtime).then((ok) => {
+      if (!live) return;
+      if (ok) setFresh(true);
+      setChecked(ok);
+    });
+    return () => {
+      live = false;
+    };
+  }, [required, fresh, runtime]);
+
+  async function signIn() {
+    setBusy(true);
+    setError(null);
+    try {
+      await runtime.reauthenticate({ maxAge: FRESH_LOGIN_MAX_AGE });
+      if (await hasFreshLogin(runtime)) setFresh(true);
+      else setError(t("errors.freshLogin"));
+    } catch (err) {
+      setError(friendlyError(err, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const state: GateState =
+    !required || fresh ? "open" : checked === null ? "checking" : "prompt";
+
+  const prompt =
+    state === "prompt" ? (
+      <FreshLoginPrompt
+        title={t("reauth.continueTitle")}
+        body={t("reauth.body")}
+        signInLabel={t("reauth.signIn")}
+        cancelLabel={t("common.cancel")}
+        onSignIn={() => void signIn()}
+        onCancel={
+          onCancel &&
+          (() => {
+            setError(null);
+            onCancel();
+          })
+        }
+        busy={busy}
+        error={error}
+      />
+    ) : null;
+
+  return { state, prompt };
+}
+
 interface PromptProps {
   title: string;
   body: string;
   signInLabel: string;
   cancelLabel: string;
   onSignIn: () => void;
-  onCancel: () => void;
+  /** Without it there is no Cancel button and Escape does nothing. */
+  onCancel?: () => void;
+  busy?: boolean;
+  error?: string | null;
 }
 
 /**
@@ -98,7 +194,7 @@ interface PromptProps {
  * inside the users dialogs without stacking modals. Focus moves to its
  * primary button; Escape cancels the prompt only.
  */
-function FreshLoginPrompt(props: PromptProps) {
+export function FreshLoginPrompt(props: PromptProps) {
   const titleId = useId();
   const bodyId = useId();
   const primary = useRef<HTMLButtonElement>(null);
@@ -114,7 +210,7 @@ function FreshLoginPrompt(props: PromptProps) {
       aria-labelledby={titleId}
       aria-describedby={bodyId}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && props.onCancel) {
           e.stopPropagation();
           props.onCancel();
         }
@@ -149,19 +245,28 @@ function FreshLoginPrompt(props: PromptProps) {
         <p id={bodyId} className="adm-reauth__body">
           {props.body}
         </p>
+        {props.error && (
+          <p role="alert" className="adm-error adm-reauth__error">
+            {props.error}
+          </p>
+        )}
       </div>
       <div className="adm-reauth__actions">
-        <button
-          type="button"
-          className="adm-btn adm-btn--ghost"
-          onClick={props.onCancel}
-        >
-          {props.cancelLabel}
-        </button>
+        {props.onCancel && (
+          <button
+            type="button"
+            className="adm-btn adm-btn--ghost"
+            onClick={props.onCancel}
+          >
+            {props.cancelLabel}
+          </button>
+        )}
         <button
           ref={primary}
           type="button"
           className="adm-btn adm-btn--primary"
+          disabled={props.busy}
+          aria-busy={props.busy || undefined}
           onClick={props.onSignIn}
         >
           {props.signInLabel}

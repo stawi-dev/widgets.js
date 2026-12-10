@@ -129,6 +129,9 @@ export function fakeRuntime(opts: FakeRuntimeOptions = {}): FakeRuntime {
     getRoles: vi.fn().mockResolvedValue(opts.roles ?? []),
     getClaims: vi.fn().mockResolvedValue(opts.claims ?? {}),
     getAuthTime: vi.fn(() => authTime),
+    getLoginAge: vi.fn(() =>
+      authTime === undefined ? undefined : Date.now() / 1000 - authTime,
+    ),
     // Stands in for a sign-in that completes without leaving the page.
     reauthenticate: vi.fn(async () => {
       authTime = Math.floor(Date.now() / 1000);

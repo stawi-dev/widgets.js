@@ -125,5 +125,6 @@
   "reauth.roles": "kubadilisha ufikiaji wa mmiliki",
   "reauth.invite": "kualika mmiliki",
   "reauth.remove": "kuondoa mmiliki",
-  "errors.freshLogin": "Hiki kinahitaji kuingia hivi karibuni. Ingia tena, kisha ujaribu tena."
+  "errors.freshLogin": "Hiki kinahitaji kuingia hivi karibuni. Ingia tena, kisha ujaribu tena.",
+  "reauth.continueTitle": "Ingia tena ili kuendelea"
 }

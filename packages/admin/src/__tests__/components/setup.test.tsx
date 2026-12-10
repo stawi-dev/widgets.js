@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   render,
   screen,
@@ -453,47 +453,146 @@ describe("field types, secrets and actions", () => {
     expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
   });
 
-  it("asks for a fresh sign-in before a reauth action with an old login", async () => {
+  it("asks for a fresh sign-in before showing a sensitive step", async () => {
     const runtime = demoWorld({
       authTime: Math.floor(Date.now() / 1000) - 600,
     });
     await openWizard(runtime, "Every field");
-    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    let prompt = await screen.findByRole("group", {
-      name: "Sign in again to go live",
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to continue",
     });
     expect(prompt.textContent).toMatch(/last 5 minutes/);
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go live" })).toBeNull();
+    expect(calls(runtime, "GetSettings")).toHaveLength(0);
+    const signIn = within(prompt).getByRole("button", {
+      name: "Sign in again",
+    });
+    expect(signIn.ownerDocument.activeElement).toBe(signIn);
+
+    fireEvent.click(signIn);
+    expect(
+      ((await screen.findByLabelText("Title")) as HTMLInputElement).value,
+    ).toBe("Hello");
+    expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    expect(await screen.findByText("Live")).toBeTruthy();
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before showing a sensitive step when the login age is unknown", async () => {
+    const runtime = demoWorld({ authTime: undefined });
+    await openWizard(runtime, "Every field");
+    expect(
+      await screen.findByRole("group", { name: "Sign in again to continue" }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("keeps the prompt and explains when the sign-in fails", async () => {
+    const runtime = demoWorld({ authTime: undefined });
+    vi.mocked(runtime.reauthenticate).mockRejectedValueOnce(
+      Object.assign(new Error("sessionStorage unavailable"), {
+        code: "OAUTH_REDIRECT_STORAGE_MISSING",
+      }),
+    );
+    await openWizard(runtime, "Every field");
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to continue",
+    });
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    expect((await within(prompt).findByRole("alert")).textContent).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("does not ask for a step with nothing sensitive", async () => {
+    const runtime = setupWorld({
+      authTime: Math.floor(Date.now() / 1000) - 600,
+    });
+    await openWizard(runtime);
+    expect(await screen.findByLabelText("Name")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull();
+  });
+
+  it("still asks at submit when the login went stale while the form was open", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to go live",
+    });
     fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: /Sign in again/ })).toBeNull(),
     );
     expect(calls(runtime, "GoLive")).toHaveLength(0);
-    expect(runtime.reauthenticate).not.toHaveBeenCalled();
-    expect(
-      (screen.getByRole("button", { name: "Go live" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
-    prompt = await screen.findByRole("group", { name: /Sign in again/ });
-    const signIn = within(prompt).getByRole("button", {
-      name: "Sign in again",
-    });
-    expect(signIn.ownerDocument.activeElement).toBe(signIn);
-    fireEvent.click(signIn);
-    expect(await screen.findByText("Live")).toBeTruthy();
-    expect(runtime.reauthenticate).toHaveBeenCalledWith({ maxAge: 300 });
-    expect(calls(runtime, "GoLive")).toHaveLength(1);
+    expect(screen.getByLabelText("Title")).toBeTruthy();
   });
 
-  it("asks for a sign-in when the login age is unknown", async () => {
-    const runtime = demoWorld({ authTime: undefined });
+  it("treats a save carrying a typed secret as sensitive", async () => {
+    const runtime = demoWorld();
     await openWizard(runtime, "Every field");
-    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(runtime.reauthenticate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Api key"), {
+      target: { value: "sk_live_123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to save settings",
+    });
+    expect(calls(runtime, "SaveSettings")).toHaveLength(1);
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await waitFor(() => expect(calls(runtime, "SaveSettings")).toHaveLength(2));
+    expect(calls(runtime, "SaveSettings")[1]!.body.credentials).toEqual({
+      api_key: "sk_live_123",
+    });
+  });
+
+  it("a second sensitive call settles the first prompt instead of stranding it", async () => {
+    const runtime = demoWorld();
+    await openWizard(runtime, "Every field");
+    await screen.findByLabelText("Title");
+    vi.mocked(runtime.getLoginAge).mockReturnValue(600);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    await screen.findByRole("group", { name: "Sign in again to go live" });
+    fireEvent.change(screen.getByLabelText("Api key"), {
+      target: { value: "sk_live_123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const prompt = await screen.findByRole("group", {
+      name: "Sign in again to save settings",
+    });
     expect(
-      await screen.findByRole("group", { name: /Sign in again/ }),
-    ).toBeTruthy();
+      screen.queryByRole("group", { name: "Sign in again to go live" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Go live" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(
+      within(prompt).getByRole("button", { name: "Sign in again" }),
+    );
+    await screen.findByText("Saved.");
     expect(calls(runtime, "GoLive")).toHaveLength(0);
+    expect(runtime.reauthenticate).toHaveBeenCalledTimes(1);
   });
 
   it("signs in again and retries once when the server wants a fresh login", async () => {
