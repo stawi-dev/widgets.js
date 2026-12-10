@@ -125,12 +125,38 @@ jobs:
           done
           ls -la "$RUNNER_TEMP/tarballs"
 
+      # Publish every tarball even when one fails, so a package without an
+      # npm trusted publisher cannot block the others (v1.5.0 stopped at
+      # @stawi/file-upload and left @stawi/profile behind). A version that is
+      # already on npm is skipped, so re-running a tag is safe. Failures are
+      # listed in the job summary and fail the job after the GitHub Release.
       - name: Publish tarballs via trusted publishing
+        id: publish
         run: |
+          failed=""
           for tarball in "$RUNNER_TEMP/tarballs"/*.tgz; do
             [ -f "$tarball" ] || continue
-            npm publish "$tarball" --provenance --access public
+            if ! meta=$(tar -xOzf "$tarball" package/package.json) ||
+              ! name=$(node -p "JSON.parse(process.argv[1]).name" "$meta") ||
+              ! version=$(node -p "JSON.parse(process.argv[1]).version" "$meta"); then
+              echo "::error::could not read package.json from $(basename "$tarball")"
+              failed="$failed $(basename "$tarball")"
+              continue
+            fi
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "::notice::$name@$version is already on npm, skipping"
+              echo "- $name@$version: already published" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if npm publish "$tarball" --provenance --access public; then
+              echo "- $name@$version: published" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::$name@$version failed to publish. If the package is new, publish it once by hand and add the trusted publisher (stawi-dev/widgets.js, release.yml) in its npm settings."
+              echo "- $name@$version: **FAILED** (check its npm trusted publisher)" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $name@$version"
+            fi
           done
+          echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         env:
@@ -142,3 +168,11 @@ jobs:
           else
             gh release create "$TAG" --generate-notes
           fi
+
+      - name: Fail if any package did not publish
+        if: always() && steps.publish.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.publish.outputs.failed }}
+        run: |
+          echo "::error::Not published: $FAILED"
+          exit 1
