@@ -347,7 +347,7 @@ address and fingerprint, never the value.
 | Channel credentials          | Settings secrets at the resolver's existing address                                                                                                                              | `SetSecret`, then `VerifyConnection`, then `PromoteSecret`                                                                                          | Per-route plaintext settings. The env token stays as the platform's own Stawi sender                                 |
 | Templates                    | Notification templates (as now), plus `extra.managed_by` (`product` or `admin`)                                                                                                  | `TemplateSave`. An admin edit sets `admin`, and `SyncAll` skips admin-managed templates                                                             | —. Product defaults stay in code and are still synced by the setup Job                                               |
 | WhatsApp template names      | `extra.whatsapp` (as now), plus `status` and `rejected_reason`                                                                                                                   | Template form. New `SyncWhatsAppTemplateStatus` reads Meta's template list on demand                                                                | Hard-coded names become defaults; `WHATSAPP_TEMPLATE_FREE_TEASER` is retired                                         |
-| Payment methods              | Property `checkout_methods`, an ordered list (pawaPay, then Fincra mobile money, then card)                                                                                      | New `CheckoutService.UpdatePartitionMethods`, which validates keys against the catalog                                                              | `CHECKOUT_PARTITION_METHODS`. The catalog (`CHECKOUT_METHODS`) stays in env because it follows the deployed adapters |
+| Payment methods              | Property `checkout_methods`: the set of enabled methods. The order is the fixed platform fallback chain (§7.4.1)                                                                 | New `CheckoutService.UpdatePartitionMethods`, which validates keys against the catalog and requires a card path                                     | `CHECKOUT_PARTITION_METHODS`. The catalog (`CHECKOUT_METHODS`) stays in env because it follows the deployed adapters |
 | Payment account and mode     | Property `checkout_account_mode` (`platform` or `own`). With `own`, the environment (sandbox or live) is kept in the partition's settings connection, which Fincra already reads | Payments wizard                                                                                                                                     | —. The platform account stays in SOPS env                                                                            |
 | Provider credentials         | Settings secrets at the resolvers' existing address (`tenant:<tid>/partition:<pid>`)                                                                                             | `SetSecret`, then `VerifyConnection`, then `PromoteSecret`                                                                                          | Plaintext settings rows                                                                                              |
 | Stawi CV moderators          | A `moderator` partition role bound to a new opportunities `moderation_manage` permission                                                                                         | `InviteByContact(role=moderator)`                                                                                                                   | —                                                                                                                    |
@@ -488,12 +488,10 @@ approved mapping for every WhatsApp template in use.
    - the credentials, entered as secrets;
    - `VerifyConnection`, then `PromoteSecret`;
    - the callback URLs, with copy buttons.
-3. **Methods and order.** An ordered list, defaulting to:
-   1. pawaPay mobile money;
-   2. Fincra mobile money;
-   3. card.
-
-   Saved with `UpdatePartitionMethods`.
+3. **Methods.** Toggles for the catalog methods the partition may use, saved
+   with `UpdatePartitionMethods`. The order is not configurable: checkout
+   applies the platform fallback chain (§7.4.1) to whatever is enabled. The
+   wizard refuses to save a set that has no card path.
 
 4. **Test charge.** A new `CheckoutService.CreateTestSession` with the admin as
    the payer.
@@ -503,6 +501,76 @@ approved mapping for every WhatsApp template in use.
 
 The check passes when the partition has at least one method and the last test
 charge succeeded, with its callback received.
+
+#### 7.4.1 Fallback chain (owner rule)
+
+The chain is automatic and guaranteed. For the payer's contact and the
+session's currency, checkout offers:
+
+1. **pawaPay mobile money**, where the account serves the payer's network;
+2. **another mobile-money rail**, Fincra mobile money in KES, GHS and UGX;
+3. **always a card path**: Fincra card (USD, NGN, ZAR). Where the session's
+   currency has no card method, the product's USD card alternative is offered,
+   or else a hand-back to the product to pay by card.
+
+A rail with no channel for the payer's country is skipped, and the next one
+leads.
+
+**What checkout does today** (service-payment `origin/main`, documented in
+`docs/collection-production.md` under "Fallback chain: always a way to pay"):
+
+- **Channel not enabled for a country.** `MethodRegistry.Resolve`
+  (`apps/checkout/service/business/methods.go`) drops rails whose locality or
+  currency doesn't match the payer. pawaPay is offered only from its live
+  capability answer, which covers active countries and networks, is refreshed
+  every 5 minutes, and is unused after an hour. When the payer's phone is
+  served, pawaPay is ranked first and preselected; otherwise the next rail
+  leads. Card has no locality, so it always remains if the currency allows it.
+- **Rail fails at the provider.** Failure codes are classified in
+  `business/failure.go`. Some codes mean the rail cannot take this payment:
+  `CREDENTIALS_ERROR`, `CHANNEL_UNAVAILABLE`, `UNSUPPORTED_NETWORK`,
+  `NETWORK_CLOSED`, `MARKET_NOT_ALLOWED`, amount out of range, and a stalled
+  prompt (`PROVIDER_TEMPORARILY_UNAVAILABLE`). For those, the failure screen
+  offers no resend on that rail. It also ranks the rail last (`MethodFilter.Avoid`)
+  and preselects the next method (`next_after_unavailable`). Declines,
+  insufficient funds and the payer cancelling are not rail failures, so the
+  payer can retry the same rail.
+- **The payer always confirms the next attempt.** Moving to the next rail is
+  automatic, but the charge itself is not re-sent silently. That is correct: a
+  mobile-money prompt needs the payer's approval, and Fincra's hosted pages
+  need a redirect.
+- **USD card.** A session carries product `alternatives` (at most five), and
+  the page links the card alternative when no offered method takes card. With
+  no alternative, the page shows a "Pay by card" hand-back
+  (`?checkout_alternative=card&checkout_ref=`). Stawi CV already handles that
+  hand-back (`apps/matching/service/http/v1/billing_card_alternative.go`).
+- **`payment_fallback` extra.** This is not a rail fallback. It is the
+  provider's manual instruction shown when a prompt does not arrive, for
+  example "Dial \*170# …" for pawaPay.
+
+**Real gaps:**
+
+1. **Only the last failure is avoided.** `Avoid` holds a single method key: the
+   method of the session's latest failed attempt. If pawaPay fails and then
+   Fincra mobile money fails, the next render avoids only Fincra, so pawaPay
+   ranks first again: a phone it serves scores +200. Fix: keep the set of
+   rails that failed with an unavailable code in session metadata, rank all of
+   them last, and never preselect one while another method is offered.
+2. **A partition can switch off the card path.** The partition allowlist
+   filters before the chain is applied. Stawi CV's `"*":["none"]` today removes
+   every method, card included, and the resolver then returns nothing. Fix:
+   `UpdatePartitionMethods` (§5) rejects a set without a card method, and an
+   empty resolution still shows the hand-back.
+3. **Own-keys partitions use the platform's view of pawaPay.** pawaPay's
+   capability belongs to the worker's platform account, so a partition with its
+   own pawaPay account may be offered countries its account doesn't serve, or
+   miss ones it does. A missing credential only shows up after a failed attempt
+   (`CREDENTIALS_ERROR`, which then falls back). Fix:
+   - for partitions in `own` mode, include a method only when the partition has
+     a verified, active credential for that provider;
+   - derive pawaPay localities from that partition's own capability answer,
+     fetched with its credentials when `VerifyConnection` passes, and refreshed
+     with the existing capability refresh.
 
 ### 7.5 Stawi CV (opportunities)
 
@@ -553,6 +621,7 @@ Released once, together. Its internal building blocks, in build order:
    - Checkout:
      - `UpdatePartitionMethods`;
      - account mode;
+     - the three fallback-chain gaps in §7.4.1;
      - `CreateTestSession` with auto-refund.
    - pawaPay and Fincra: `VerifyConnection`.
    - Opportunities:
@@ -592,17 +661,15 @@ its own.
 
 ### Defaults agreed with the owner
 
-| Topic            | Decision                                                     |
-| ---------------- | ------------------------------------------------------------ |
-| Payment accounts | Support both the platform account and a partition's own keys |
-| Live test charge | Yes, with automatic refund                                   |
-| Moderators       | A separate `moderator` role                                  |
-| Master key       | SOPS for now                                                 |
-| Thesa            | Out of scope                                                 |
+| Topic            | Decision                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| Payment accounts | Support both the platform account and a partition's own keys                                    |
+| Live test charge | Yes, with automatic refund                                                                      |
+| Moderators       | A separate `moderator` role                                                                     |
+| Master key       | SOPS for now                                                                                    |
+| Thesa            | Out of scope                                                                                    |
+| Payment fallback | Automatic, guaranteed chain: pawaPay, then another mobile-money rail, then always card (§7.4.1) |
 
 ### Still open
 
-1. **Payment fallback.** Is the method order only a display priority, or should
-   checkout retry the next provider automatically when one fails? Today's code
-   orders methods; I could not confirm automatic failover. The default is order
-   only.
+None.
