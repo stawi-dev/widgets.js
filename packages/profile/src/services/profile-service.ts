@@ -104,6 +104,8 @@ export function newVerificationId(): string {
 /**
  * CreateContactVerificationRequest { id: a new verification id (required),
  * contact_id }. The service sends the code; check it with the same id.
+ * Never reuse an id, not even to retry: the service silently drops a
+ * request whose id it has seen and sends no code.
  */
 export function createContactVerification(
   rt: AuthRuntime,

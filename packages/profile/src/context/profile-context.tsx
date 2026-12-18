@@ -226,6 +226,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const sendVerification = useCallback(
     async (contactId: string) => {
+      // A fresh id on every request: the service silently ignores a reused
+      // one and sends no code.
       const verificationId = newVerificationId();
       const res = await createContactVerification(
         runtime,
@@ -246,7 +248,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (!vid) return;
       const res = await checkVerification(runtime, vid, code);
       // A wrong or expired code is an answer, not an error from the service.
-      if (res?.success === false) throw new WrongCodeError();
+      // Connect JSON leaves a false bool out of the reply entirely, so only
+      // an explicit `success: true` counts as verified.
+      if (res?.success !== true) throw new WrongCodeError();
       const existing = state.profile?.contacts.find((c) => c.id === contactId);
       if (existing)
         dispatch({

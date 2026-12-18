@@ -21,7 +21,8 @@ function mapContact(
     id: contact.id,
     type: uiType,
     value: contact.detail,
-    verified: contact.verified,
+    // Connect JSON omits a false bool: absent means not verified.
+    verified: contact.verified === true,
     primary:
       uiType === "email" &&
       !!primaryEmail &&
