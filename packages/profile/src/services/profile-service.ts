@@ -4,8 +4,12 @@ import type {
   AddContactResponse,
   UserInfoResponse,
   VerificationResponse,
-  ContactType,
+  CheckVerificationResponse,
 } from "../types.js";
+
+// Request bodies follow profile.v1 (service-profile
+// proto/profile/profile/v1/profile.proto, as deployed at v1.58.9) in its
+// Connect JSON form; contract tests pin each one to the proto's fields.
 
 // Antinvestor cluster convention: every backend is reachable via a
 // single `/<service>` PathPrefix on api.stawi.{org,dev,im}. The
@@ -49,7 +53,8 @@ export function getProfile(
   rt: AuthRuntime,
   profileId: string,
 ): Promise<ProfileResponse> {
-  return post(rt, "GetById", { id: profileId }, true);
+  // GetByIdRequest { id }. A read: no Idempotency-Key.
+  return post(rt, "GetById", { id: profileId }, false);
 }
 
 /**
@@ -67,6 +72,7 @@ export function getCurrentProfile(rt: AuthRuntime): Promise<UserInfoResponse> {
   return rt.fetch<UserInfoResponse>(`${REST}/user/info`, { method: "GET" });
 }
 
+/** UpdateRequest { id, properties }. */
 export function updateProfile(
   rt: AuthRuntime,
   profileId: string,
@@ -75,36 +81,56 @@ export function updateProfile(
   return post(rt, "Update", { id: profileId, properties });
 }
 
+/**
+ * AddContactRequest { id: the profile, contact: the email address or phone
+ * number }. The service works out the contact's type from the detail.
+ */
 export function addContact(
   rt: AuthRuntime,
   profileId: string,
-  type: ContactType,
   detail: string,
 ): Promise<AddContactResponse> {
-  return post(rt, "AddContact", { profile_id: profileId, type, detail });
+  return post(rt, "AddContact", { id: profileId, contact: detail });
 }
 
+/**
+ * A new verification id, as the proto requires one from the caller
+ * (3–40 of [0-9a-z_-]).
+ */
+export function newVerificationId(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+}
+
+/**
+ * CreateContactVerificationRequest { id: a new verification id (required),
+ * contact_id }. The service sends the code; check it with the same id.
+ * Never reuse an id, not even to retry: the service silently drops a
+ * request whose id it has seen and sends no code.
+ */
 export function createContactVerification(
   rt: AuthRuntime,
   contactId: string,
+  verificationId: string = newVerificationId(),
 ): Promise<VerificationResponse> {
-  return post(rt, "CreateContactVerification", { contact_id: contactId });
+  return post(rt, "CreateContactVerification", {
+    id: verificationId,
+    contactId,
+  });
 }
 
+/** CheckVerificationRequest { id: the verification, code }. */
 export function checkVerification(
   rt: AuthRuntime,
   verificationId: string,
   code: string,
-): Promise<VerificationResponse> {
-  return post(rt, "CheckVerification", {
-    verification_id: verificationId,
-    code,
-  });
+): Promise<CheckVerificationResponse> {
+  return post(rt, "CheckVerification", { id: verificationId, code });
 }
 
+/** RemoveContactRequest { id: the contact }. */
 export function removeContact(
   rt: AuthRuntime,
   contactId: string,
 ): Promise<void> {
-  return post(rt, "RemoveContact", { contact_id: contactId });
+  return post(rt, "RemoveContact", { id: contactId });
 }

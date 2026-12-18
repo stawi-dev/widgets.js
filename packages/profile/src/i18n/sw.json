@@ -2,5 +2,11 @@
   "auth.login": "Ingia",
   "auth.signOut": "Toka",
   "verify.title": "Thibitisha Mawasiliano",
-  "admin.settings": "Mipangilio ya msimamizi"
+  "admin.settings": "Mipangilio ya msimamizi",
+  "contacts.error.notAvailable": "Kusimamia mawasiliano hapa bado hakupatikani. Tafadhali jaribu tena baadaye.",
+  "contacts.error.signIn": "Muda wa kuingia umeisha. Ingia tena kisha ujaribu.",
+  "contacts.error.invalid": "Hiyo haionekani kuwa barua pepe au namba ya simu tunayoweza kutumia.",
+  "contacts.error.notFound": "Mawasiliano hayo hayapo tena. Onyesha upya kisha ujaribu.",
+  "contacts.error.failed": "Haikufanikiwa. Tafadhali jaribu tena.",
+  "verify.wrongCode": "Msimbo huo haulingani. Uangalie kisha ujaribu tena."
 }

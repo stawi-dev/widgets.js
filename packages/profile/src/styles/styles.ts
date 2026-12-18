@@ -864,6 +864,13 @@ export const widgetStyles = `${inlinedFonts}
   text-align: center;
 }
 
+.aiw-error-inline {
+  margin: 6px 0 0;
+  color: var(--aiw-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .aiw-hidden-input {
   position: absolute;
   width: 1px;

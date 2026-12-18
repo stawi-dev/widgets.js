@@ -40,5 +40,11 @@
   "settings.selectCountry": "Sélectionnez un pays",
   "settings.selectLanguage": "Sélectionnez une langue",
   "tryAgain": "Réessayer",
-  "admin.settings": "Paramètres d'administration"
+  "admin.settings": "Paramètres d'administration",
+  "contacts.error.notAvailable": "La gestion des contacts n'est pas encore disponible ici. Réessayez plus tard.",
+  "contacts.error.signIn": "Votre session a expiré. Reconnectez-vous puis réessayez.",
+  "contacts.error.invalid": "Cela ne ressemble pas à une adresse e-mail ou un numéro de téléphone utilisable.",
+  "contacts.error.notFound": "Ce contact n'existe plus. Actualisez et réessayez.",
+  "contacts.error.failed": "Cela n'a pas fonctionné. Veuillez réessayer.",
+  "verify.wrongCode": "Ce code ne correspond pas. Vérifiez-le et réessayez."
 }

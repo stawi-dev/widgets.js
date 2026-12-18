@@ -4,6 +4,7 @@ import { useFocusTrap } from "../hooks/use-focus-trap.js";
 import { useT } from "../hooks/use-t.js";
 import { HooksContext } from "../context/hooks-context.js";
 import { CloseIcon } from "./Icons.js";
+import { contactErrorKey } from "../services/contact-errors.js";
 
 interface VerifyDialogProps {
   /** Whether the dialog is currently shown. Defaults to true for backward compat. */
@@ -18,6 +19,7 @@ export function VerifyDialog({ open = true, onMinimize }: VerifyDialogProps) {
   const t = useT();
   const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const pending = state.pendingVerification;
@@ -28,6 +30,7 @@ export function VerifyDialog({ open = true, onMinimize }: VerifyDialogProps) {
   // Reset code when the pending verification changes.
   useEffect(() => {
     setCode("");
+    setError(null);
   }, [pending?.verificationId]);
 
   const handleSubmit = useCallback(
@@ -35,17 +38,19 @@ export function VerifyDialog({ open = true, onMinimize }: VerifyDialogProps) {
       e.preventDefault();
       if (!code.trim() || !pending) return;
       setSubmitting(true);
+      setError(null);
       try {
         await verifyContact(pending.contactId, code.trim());
         setCode("");
       } catch (err) {
+        setError(t(contactErrorKey(err)));
         hooks?.onError?.(err);
         console.error("Verification failed:", err);
       } finally {
         setSubmitting(false);
       }
     },
-    [code, pending, verifyContact, hooks],
+    [code, pending, verifyContact, hooks, t],
   );
 
   const handleMinimize = useCallback(() => {
@@ -95,6 +100,11 @@ export function VerifyDialog({ open = true, onMinimize }: VerifyDialogProps) {
               maxLength={8}
             />
           </label>
+          {error && (
+            <p className="aiw-error-inline" role="alert">
+              {error}
+            </p>
+          )}
           <div className="aiw-dialog-actions">
             <button
               type="button"

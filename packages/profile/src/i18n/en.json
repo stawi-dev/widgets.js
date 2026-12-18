@@ -40,5 +40,11 @@
   "settings.selectCountry": "Select country",
   "settings.selectLanguage": "Select language",
   "tryAgain": "Try again",
-  "admin.settings": "Admin settings"
+  "admin.settings": "Admin settings",
+  "contacts.error.notAvailable": "Managing contacts here is not available yet. Please try again later.",
+  "contacts.error.signIn": "Your sign-in has expired. Sign in again and retry.",
+  "contacts.error.invalid": "That doesn't look like an email address or phone number we can use.",
+  "contacts.error.notFound": "That contact no longer exists. Refresh and try again.",
+  "contacts.error.failed": "That didn't work. Please try again.",
+  "verify.wrongCode": "That code didn't match. Check it and try again."
 }
