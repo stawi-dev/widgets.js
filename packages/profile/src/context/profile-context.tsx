@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import type { ProfileData, ProfileState, ProfileAction } from "../types.js";
-import { ContactType } from "../types.js";
 import { useAuth } from "../hooks/use-auth.js";
 import {
   getCurrentProfile,
@@ -16,7 +15,9 @@ import {
   createContactVerification,
   checkVerification,
   removeContact as rpcRemove,
+  newVerificationId,
 } from "../services/profile-service.js";
+import { WrongCodeError } from "../services/contact-errors.js";
 import {
   stableAvatarProperty,
   uploadMedia,
@@ -195,18 +196,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     async (type: "email" | "phone", value: string) => {
       const profileId = state.profile?.id;
       if (!profileId) return;
-      const ct = type === "email" ? ContactType.EMAIL : ContactType.MSISDN;
-      const res = await rpcAdd(runtime, profileId, ct, value);
+      // The service infers the contact type from the detail.
+      void type;
+      const res = await rpcAdd(runtime, profileId, value);
+      const verificationId = res.verificationId ?? res.verification_id ?? "";
       const updated = profileObjectToProfileData(res.data);
       const added =
         updated.contacts.find((c) => c.value === value) ??
         updated.contacts.at(-1);
       if (added) {
         dispatch({ type: "ADDED_CONTACT", contact: added });
-        dispatch({
-          type: "PENDING_VERIFICATION",
-          pending: { contactId: added.id, verificationId: res.verification_id },
-        });
+        if (verificationId)
+          dispatch({
+            type: "PENDING_VERIFICATION",
+            pending: { contactId: added.id, verificationId },
+          });
       }
     },
     [runtime, state.profile?.id],
@@ -222,10 +226,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   const sendVerification = useCallback(
     async (contactId: string) => {
-      const res = await createContactVerification(runtime, contactId);
+      const verificationId = newVerificationId();
+      const res = await createContactVerification(
+        runtime,
+        contactId,
+        verificationId,
+      );
       dispatch({
         type: "PENDING_VERIFICATION",
-        pending: { contactId, verificationId: res.id },
+        pending: { contactId, verificationId: res?.id || verificationId },
       });
     },
     [runtime],
@@ -235,7 +244,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     async (contactId: string, code: string) => {
       const vid = state.pendingVerification?.verificationId;
       if (!vid) return;
-      await checkVerification(runtime, vid, code);
+      const res = await checkVerification(runtime, vid, code);
+      // A wrong or expired code is an answer, not an error from the service.
+      if (res?.success === false) throw new WrongCodeError();
       const existing = state.profile?.contacts.find((c) => c.id === contactId);
       if (existing)
         dispatch({

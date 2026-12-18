@@ -57,14 +57,24 @@ export interface UserInfoResponse {
   contacts: ContactObject[];
 }
 
+/** Connect JSON names the fields in lowerCamelCase; older proxies sent snake_case. */
 export interface AddContactResponse {
   data: ProfileObject;
-  verification_id: string;
+  verificationId?: string;
+  verification_id?: string;
 }
 
+/** CreateContactVerificationResponse. */
 export interface VerificationResponse {
   id: string;
   success: boolean;
+}
+
+/** CheckVerificationResponse: `success` is false for a wrong code. */
+export interface CheckVerificationResponse {
+  id: string;
+  success?: boolean;
+  checkAttempts?: number;
   check_attempts?: number;
 }
 

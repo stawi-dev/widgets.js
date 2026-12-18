@@ -1,4 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useContext, useState } from "react";
+import { HooksContext } from "../context/hooks-context.js";
+import { contactErrorKey } from "../services/contact-errors.js";
 import { useProfile } from "../hooks/use-profile.js";
 import { useT } from "../hooks/use-t.js";
 import { ContactMethodItem } from "./ContactMethodItem.js";
@@ -15,6 +17,8 @@ export function ContactMethods() {
   const [adding, setAdding] = useState(false);
   const [newValue, setNewValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hooks = useContext(HooksContext);
 
   const handleAdd = useCallback(
     async (e: React.FormEvent) => {
@@ -23,18 +27,21 @@ export function ContactMethods() {
       if (!trimmed) return;
 
       setSubmitting(true);
+      setError(null);
       try {
         const type = detectContactType(trimmed);
         await addContact(type, trimmed);
         setAdding(false);
         setNewValue("");
       } catch (err) {
+        setError(t(contactErrorKey(err)));
+        hooks?.onError?.(err);
         console.error("Failed to add contact:", err);
       } finally {
         setSubmitting(false);
       }
     },
-    [newValue, addContact],
+    [newValue, addContact, t, hooks],
   );
 
   const profile = state.profile;
@@ -79,6 +86,11 @@ export function ContactMethods() {
               placeholder={t("contacts.addPlaceholder")}
               autoFocus
             />
+            {error && (
+              <p className="aiw-error-inline" role="alert">
+                {error}
+              </p>
+            )}
             <div className="aiw-dialog-actions">
               <button
                 type="button"
@@ -86,6 +98,7 @@ export function ContactMethods() {
                 onClick={() => {
                   setAdding(false);
                   setNewValue("");
+                  setError(null);
                 }}
               >
                 {t("contacts.cancel")}

@@ -213,6 +213,74 @@ describe("ProfileContext - full coverage", () => {
     expect(result.current.state.pendingVerification).toBeNull();
   });
 
+  it("addContact reads the Connect JSON verificationId", async () => {
+    const { result } = await renderAndLoad();
+    mockFetch.mockResolvedValueOnce({
+      data: {
+        ...mockProtoProfile.data,
+        contacts: [
+          ...mockProtoProfile.data.contacts,
+          {
+            id: "c2",
+            type: ContactType.EMAIL,
+            detail: "b@x.co",
+            verified: false,
+            communication_level: 0,
+            state: 0,
+          },
+        ],
+      },
+      verificationId: "v9",
+    });
+    await act(async () => {
+      await result.current.addContact("email", "b@x.co");
+    });
+    expect(result.current.state.pendingVerification).toEqual({
+      contactId: "c2",
+      verificationId: "v9",
+    });
+    const [url, init] = mockFetch.mock.calls.at(-1)!;
+    expect(url).toBe("/profile/profile.v1.ProfileService/AddContact");
+    expect(JSON.parse(init.body)).toEqual({ id: "user-1", contact: "b@x.co" });
+  });
+
+  it("sendVerification keeps the verification id it created when the reply has none", async () => {
+    const { result } = await renderAndLoad();
+    mockFetch.mockResolvedValueOnce({ success: true });
+    await act(async () => {
+      await result.current.sendVerification("c1");
+    });
+    const sentBody = JSON.parse(mockFetch.mock.calls.at(-1)![1].body);
+    expect(sentBody.contactId).toBe("c1");
+    expect(result.current.state.pendingVerification).toEqual({
+      contactId: "c1",
+      verificationId: sentBody.id,
+    });
+  });
+
+  it("verifyContact with a wrong code throws and leaves the contact unverified", async () => {
+    const { result } = await renderAndLoad();
+    mockFetch.mockResolvedValueOnce({ id: "v4", success: true });
+    await act(async () => {
+      await result.current.sendVerification("c2-unverified");
+    });
+    mockFetch.mockResolvedValueOnce({
+      id: "v4",
+      success: false,
+      checkAttempts: 1,
+    });
+    let thrown: unknown;
+    await act(async () => {
+      try {
+        await result.current.verifyContact("c1", "000000");
+      } catch (err) {
+        thrown = err;
+      }
+    });
+    expect((thrown as Error).name).toBe("WrongCodeError");
+    expect(result.current.state.pendingVerification?.verificationId).toBe("v4");
+  });
+
   it("verifyContact does nothing without pending verification", async () => {
     const { result } = await renderAndLoad();
 
