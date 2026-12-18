@@ -303,6 +303,23 @@ describe("mount in panel mode", () => {
     expect(onOpenChange).toHaveBeenCalledTimes(2);
   });
 
+  it("cannot be reopened from the callback that hears the unmount-time false", async () => {
+    const calls: boolean[] = [];
+    const ref: { h?: MountHandle } = {};
+    ref.h = await mountPanel({
+      onOpenChange: (open) => {
+        calls.push(open);
+        if (!open) ref.h!.open("payments");
+      },
+    });
+    await act(async () => ref.h!.open());
+    act(() => ref.h!.unmount());
+    handle = undefined;
+    expect(calls).toEqual([true, false]);
+    expect(ref.h.isOpen()).toBe(false);
+    expect(location.hash).toBe("");
+  });
+
   it("an inline console is not open after unmount", async () => {
     let h!: MountHandle;
     await act(async () => {

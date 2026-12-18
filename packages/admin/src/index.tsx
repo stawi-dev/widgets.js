@@ -175,10 +175,12 @@ export function mount(options: MountOptions): MountHandle {
     isOpen: () => !unmounted && (!isPanel || panel.isOpen()),
     unmount() {
       if (unmounted) return;
+      // Inert from here on, so a host that reacts to the last `false` (say by
+      // calling open()) cannot bring the panel back.
+      unmounted = true;
       // An open panel closes first: the host hears a last `false` and our
       // hash leaves the URL.
       if (isPanel && panel.isOpen()) panel.close();
-      unmounted = true;
       unsubscribe();
       unwire();
       root.unmount();
