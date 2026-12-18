@@ -172,6 +172,11 @@ mount({
 ```
 
 `unmount()` closes an open panel first, so the last call is always `false`.
+Notices already queued when `unmount()` runs (say, a panel opened by its
+hash and closed again before the first microtask) are still delivered after
+it, in order; nothing new is reported after it. The handle is inert after
+`unmount()`: `open()` and `close()` do nothing, `isOpen()` is `false` and a
+second `unmount()` does nothing.
 A panel opened by its hash while `mount()` runs is reported just after
 `mount()` returns, so the callback can use the handle. It is not called for
 section changes. In the inline mode `open()` and
