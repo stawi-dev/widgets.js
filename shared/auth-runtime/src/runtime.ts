@@ -116,6 +116,17 @@ export interface AuthRuntime {
    */
   reauthenticate(opts?: { maxAge?: number }): Promise<void>;
   /**
+   * Full-page sign-in that forces the IdP to ask again even when it still
+   * holds a session, e.g. right after a logout or to switch accounts. Runs
+   * the authorize redirect with `prompt=login` and skips FedCM.
+   *
+   * Unlike `reauthenticate`, this is not a step-up check: `completeRedirect()`
+   * accepts whichever user signed in, so a different account replaces the
+   * stored session. The callback returns the user to the page they were on.
+   * Rejects with the same errors as sign-in when the redirect cannot start.
+   */
+  forceLogin(): Promise<void>;
+  /**
    * Seconds since the user's last interactive login, measured on the
    * server's clock: `iat - auth_time` of the access token in memory plus
    * the device time since that token arrived, so a wrong device clock does
@@ -276,6 +287,11 @@ export function createAuthRuntime(config: AuthConfig): AuthRuntime {
     return new TextDecoder().decode(body) as unknown as T;
   }
 
+  async function forceLogin() {
+    const core = await corePromise;
+    await startRedirect(cfg, core, { prompt: "login" });
+  }
+
   return {
     version,
     getState() {
@@ -368,6 +384,7 @@ export function createAuthRuntime(config: AuthConfig): AuthRuntime {
         { sub, requestedAt: Date.now() },
       );
     },
+    forceLogin,
     getAuthTime() {
       return coreRef?.getAuthTime();
     },
