@@ -49,6 +49,7 @@ describe("public api surface", () => {
     });
     expect(rt).toBeDefined();
     expect(typeof rt.ensureAuthenticated).toBe("function");
+    expect(typeof rt.forceLogin).toBe("function");
     expect(typeof rt.completeRedirect).toBe("function");
     expect(typeof rt.fetch).toBe("function");
     expect(typeof rt.logout).toBe("function");

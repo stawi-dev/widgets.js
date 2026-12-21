@@ -136,6 +136,7 @@ export function fakeRuntime(opts: FakeRuntimeOptions = {}): FakeRuntime {
     reauthenticate: vi.fn(async () => {
       authTime = Math.floor(Date.now() / 1000);
     }),
+    forceLogin: vi.fn().mockResolvedValue(undefined),
     prefetchDiscovery: vi.fn().mockResolvedValue(undefined),
     destroy: vi.fn(),
   } as unknown as FakeRuntime;

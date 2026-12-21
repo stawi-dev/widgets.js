@@ -244,6 +244,74 @@ describe("reauthenticate", () => {
   });
 });
 
+describe("forceLogin", () => {
+  it("sends prompt=login without max_age or a step-up check", async () => {
+    mockTokenEndpoint([]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+    const assign = vi.fn();
+    stubLocation({ pathname: "/login/", search: "?next=/jobs/", assign });
+
+    void rt.forceLogin();
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+
+    const u = new URL(assign.mock.calls[0][0] as string);
+    expect(u.origin + u.pathname).toBe("https://i/auth");
+    expect(u.searchParams.get("prompt")).toBe("login");
+    expect(u.searchParams.has("max_age")).toBe(false);
+    const stash = JSON.parse(
+      sessionStorage.getItem(__redirectInternals.STASH_KEY)!,
+    );
+    expect(stash.returnTo).toBe("/login/?next=/jobs/");
+    expect(stash.stepUp).toBeUndefined();
+    rt.destroy();
+  });
+
+  it("skips FedCM even when it is enabled", async () => {
+    mockTokenEndpoint([]);
+    const rt = createAuthRuntime({ ...config, skipFedCM: false });
+    await waitForState(rt, "unauthenticated");
+    const assign = vi.fn();
+    stubLocation({ assign });
+
+    void rt.forceLogin();
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    expect(
+      new URL(assign.mock.calls[0][0] as string).searchParams.get("prompt"),
+    ).toBe("login");
+    rt.destroy();
+  });
+
+  it("accepts a different user on the callback and replaces the session", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const u1 = jwt({ sub: "u1", auth_time: now, iat: now });
+    const u2 = jwt({ sub: "u2", auth_time: now, iat: now });
+    mockTokenEndpoint([u1, u2]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+
+    await signInThroughRedirect(rt, () => rt.ensureAuthenticated());
+    expect((await rt.getClaims()).sub).toBe("u1");
+
+    const authUrl = await signInThroughRedirect(rt, () => rt.forceLogin());
+    expect(authUrl.searchParams.get("prompt")).toBe("login");
+    expect((await rt.getClaims()).sub).toBe("u2");
+    rt.destroy();
+  });
+
+  it("accepts an older login on the callback because it is not step-up", async () => {
+    const old = jwt({ sub: "u2", auth_time: 1_000, iat: 1_000 });
+    mockTokenEndpoint([old]);
+    const rt = createAuthRuntime(config);
+    await waitForState(rt, "unauthenticated");
+
+    await signInThroughRedirect(rt, () => rt.forceLogin());
+    expect((await rt.getClaims()).sub).toBe("u2");
+    expect(rt.getAuthTime()).toBe(1_000);
+    rt.destroy();
+  });
+});
+
 describe("step-up callback checks", () => {
   async function stepUpWith(fresh: Record<string, unknown>) {
     const oldToken = jwt({ sub: "u1", auth_time: 1_000, iat: 1_000 });
