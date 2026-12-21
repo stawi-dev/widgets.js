@@ -24,3 +24,6 @@ Thumbs.db
 # Playwright MCP screenshots
 .playwright-mcp/
 WORK_STATE.md
+
+# Packed tarballs are build output; recreate with pnpm pack
+*.tgz
